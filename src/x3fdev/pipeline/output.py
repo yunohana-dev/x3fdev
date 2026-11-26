@@ -17,9 +17,10 @@ _GC_THRESHOLD = 0.8  # 無彩色軸からの距離がこれを超えたら圧縮
 _GC_LIMIT = 1.3  # この距離をガマットの境界（距離 1）に写す
 _GC_POWER = 1.2
 
-# 出力用のシャープネス（固定・弱め）
-SHARPEN_SIGMA = 0.7
-SHARPEN_AMOUNT = 0.35
+# 出力用のシャープネス（固定）。M1 で、トーンを合わせた SPP の出力と等倍で比べ、
+# 解像感が SPP に近いとユーザーが判断した強さ（輝度のラプラシアンの標準偏差で SPP の 0.9 倍程度）
+SHARPEN_SIGMA = 1.0
+SHARPEN_AMOUNT = 1.2
 
 
 def _compress_distance(d: Img) -> Img:

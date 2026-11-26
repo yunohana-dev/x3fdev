@@ -59,7 +59,7 @@ class CameraProfileValues:
 
 @dataclass(frozen=True)
 class OutputParams:
-    jpeg_quality: int = 95
+    jpeg_quality: int = 100
     subsampling: str = "4:4:4"
     sharpen: SharpenMode = "default"
     color_space: str = "sRGB"

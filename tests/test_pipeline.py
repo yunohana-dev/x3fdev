@@ -128,6 +128,8 @@ def test_validate_style() -> None:
     validate_style(default_style())
     with pytest.raises(ValueError):
         validate_style(default_style() | {"contrast": 9.0})
+    # 既定の範囲の外でも、物理的な限界の内側なら有効
+    validate_style(default_style() | {"contrast": 2.0})
     with pytest.raises(ValueError):
         validate_style(default_style() | {"unknown": 0.0})
     s = default_style()
@@ -138,3 +140,16 @@ def test_validate_style() -> None:
 
 def test_wb_dataclass() -> None:
     assert WhiteBalance(5000, 0).temp == 5000
+
+
+def test_search_bounds_scale_and_hard_limits() -> None:
+    from x3fdev.pipeline.param_space import STYLE_PARAM_BY_NAME, search_bounds
+
+    b = search_bounds(1.1)
+    assert b["contrast"] == pytest.approx((0.75, 1.85))
+    # 物理的な限界で止まる
+    assert b["shadow_lift"][0] == 0.0
+    assert b["highlight_rolloff"] == (0.0, 1.0)
+    assert search_bounds(1.0)["saturation"] == (0.6, 1.5)
+    p = STYLE_PARAM_BY_NAME["saturation"]
+    assert p.hard_min <= p.min < p.max <= p.hard_max

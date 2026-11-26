@@ -136,7 +136,7 @@ def develop(
     recursive: Annotated[bool, typer.Option("-r", help="ディレクトリを再帰的にたどる")] = False,
     style: Annotated[str, typer.Option("--style", help="スタイルの名前")] = "default",
     camera_key: Annotated[str | None, typer.Option("--camera", help="機種を上書きする")] = None,
-    quality: Annotated[int, typer.Option("--quality", min=1, max=100)] = 95,
+    quality: Annotated[int, typer.Option("--quality", min=1, max=100)] = 100,
     overwrite: Annotated[bool, typer.Option("--overwrite", help="既存の出力を上書きする")] = False,
     save_sidecar: Annotated[bool, typer.Option("--save-sidecar")] = False,
     from_sidecar: Annotated[bool, typer.Option("--from-sidecar")] = False,
