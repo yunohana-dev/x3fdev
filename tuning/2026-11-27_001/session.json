@@ -1,0 +1,152 @@
+{
+  "id": "2026-11-27_001",
+  "style_name": "default",
+  "param_space": "style-v1",
+  "pipeline": "pipeline-v1",
+  "range_scale": 1.0,
+  "bounds": {
+    "contrast": [
+      0.8,
+      1.8
+    ],
+    "pivot": [
+      -1.5,
+      1.5
+    ],
+    "highlight_rolloff": [
+      0.0,
+      1.0
+    ],
+    "shadow_lift": [
+      0.0,
+      0.02
+    ],
+    "saturation": [
+      0.6,
+      1.5
+    ],
+    "hue_warm": [
+      -15.0,
+      15.0
+    ],
+    "hue_green": [
+      -15.0,
+      15.0
+    ],
+    "hue_blue": [
+      -15.0,
+      15.0
+    ],
+    "shadow_tint": [
+      -0.03,
+      0.03
+    ],
+    "highlight_tint": [
+      -0.03,
+      0.03
+    ]
+  },
+  "images": [
+    {
+      "sha256": "3d46f91efe6b8256c6bd42597cc7d1bfb8a38b9a458930fbdeb1e5d35fd8a2c3",
+      "file": "/mnt/x/media/photos/@x3fdev-samples/sd1_merrill/calib/20161105121538.X3F",
+      "model": "sd1_merrill"
+    },
+    {
+      "sha256": "c6d31910db9b4b49665e20c0efe119056a538dcda34366c5f8dd1ce566a72d85",
+      "file": "/mnt/x/media/photos/@x3fdev-samples/sd1_merrill/calib/20161230115510.X3F",
+      "model": "sd1_merrill"
+    },
+    {
+      "sha256": "78ea33401af99b505237a985e9c50fa80b4b7d2ab7c083d6346fceaff358de2a",
+      "file": "/mnt/x/media/photos/@x3fdev-samples/sd1_merrill/calib/20161230135610.X3F",
+      "model": "sd1_merrill"
+    },
+    {
+      "sha256": "1803a3dd0f6cc28d062d362b4413324c3e30d9178a2776c7ee1ba7535454322a",
+      "file": "/mnt/x/media/photos/@x3fdev-samples/sd1_merrill/decode/20161230141534.X3F",
+      "model": "sd1_merrill"
+    },
+    {
+      "sha256": "7644d05d07ae1e0c25feb7c7ff78d26ae5bf5b403f5532be5ca5f1f8158f9667",
+      "file": "/mnt/x/media/photos/@x3fdev-samples/sd1_merrill/calib/20180812194346.X3F",
+      "model": "sd1_merrill"
+    },
+    {
+      "sha256": "ef08a542ce6a01d16bd85d984b8217733818d64956ccfee6dd7bd889944c175b",
+      "file": "/mnt/x/media/photos/@x3fdev-samples/sd1_merrill/calib/20180813071052.X3F",
+      "model": "sd1_merrill"
+    },
+    {
+      "sha256": "5b75b8ff4111441a0eee54bfad152cfa62c76b7727f74c14bcfc656971ca552b",
+      "file": "/mnt/x/media/photos/@x3fdev-samples/dp2/calib/SDIM0004.X3F",
+      "model": "dp2"
+    },
+    {
+      "sha256": "6d2b75026163d818f9a13a53b37388c3bb31ed1acaebc9650ba64b796fa02cee",
+      "file": "/mnt/x/media/photos/@x3fdev-samples/dp0_quattro/decode/20230409131628.X3F",
+      "model": "dp0_quattro"
+    },
+    {
+      "sha256": "5adee385c049715cd5e41fd46bb3a5e9bce3186b5fe658b61cac0bfa286ecb88",
+      "file": "/mnt/x/media/photos/@x3fdev-samples/dp0_quattro/decode/20230414130646.X3F",
+      "model": "dp0_quattro"
+    },
+    {
+      "sha256": "e08350228a9a510ba1cd208afb4a830d96f3795f9862034aef88ae30fd153d47",
+      "file": "/mnt/x/media/photos/@x3fdev-samples/dp0_quattro/calib/20230414154408.X3F",
+      "model": "dp0_quattro"
+    },
+    {
+      "sha256": "e3266ef88e5c14b85b4d5f036682bda7ea91a4680bfc220a17d391c665a709fa",
+      "file": "/mnt/x/media/photos/@x3fdev-samples/dp0_quattro/calib/20230422123006.X3F",
+      "model": "dp0_quattro"
+    },
+    {
+      "sha256": "3438cfd2e82ad30ec8ed78d34e23a7c0e8f104779e73a5924cb4ac48a17ec97c",
+      "file": "/mnt/x/media/photos/@x3fdev-samples/dp0_quattro/decode/20240511124730.X3F",
+      "model": "dp0_quattro"
+    },
+    {
+      "sha256": "3c31075920257a074729cd3844dfcf5ae2d92f44bcf7afb413fb592d2cf2f8dd",
+      "file": "/mnt/x/media/photos/@x3fdev-samples/dp0_quattro/decode/20240518095526.X3F",
+      "model": "dp0_quattro"
+    },
+    {
+      "sha256": "cea0164d42d50ac3c366d0deaf2692b58b3834b59a05bef8a81da1cf73cb5729",
+      "file": "/mnt/x/media/photos/@x3fdev-samples/dp0_quattro/decode/20240526101750.X3F",
+      "model": "dp0_quattro"
+    },
+    {
+      "sha256": "909b7ca0f938c628d4ae8e431fdeceb2e0563d7682b3d7fc63dfc5561281dab9",
+      "file": "/mnt/x/media/photos/@x3fdev-samples/dp0_quattro/calib/20240707115346.X3F",
+      "model": "dp0_quattro"
+    },
+    {
+      "sha256": "a877d6896c4d15bd2eef662abbd57bea90e060f8625da5d77929157a4e21ecb8",
+      "file": "/mnt/x/media/photos/@x3fdev-samples/dp0_quattro/calib/20240707120740.X3F",
+      "model": "dp0_quattro"
+    },
+    {
+      "sha256": "02a0092ddde10179d06648b17a9308516c84f21ed26671200425da86bd179db2",
+      "file": "/mnt/x/media/photos/@x3fdev-samples/dp0_quattro/calib/20241020131924.X3F",
+      "model": "dp0_quattro"
+    },
+    {
+      "sha256": "42118c8234f4f7921525b2e97a46395021a3e9998f608ef773d7606ab062be42",
+      "file": "/mnt/x/media/photos/@x3fdev-samples/dp0_quattro/calib/20251206155138.X3F",
+      "model": "dp0_quattro"
+    },
+    {
+      "sha256": "13e17654ab92c7881da6b0f78d80f351e23f0ccc4ad154a0459a365efc0dced9",
+      "file": "/mnt/x/media/photos/@x3fdev-samples/dp2/calib/SDIM0008.X3F",
+      "model": "dp2"
+    },
+    {
+      "sha256": "f61e5ae3d93599fddabf1cea5a61b1509b244a9cf6928cabda13558323a76aec",
+      "file": "/mnt/x/media/photos/@x3fdev-samples/dp2/decode/SDIM0025.X3F",
+      "model": "dp2"
+    }
+  ],
+  "started_at": "2026-11-27T02:33:58+09:00"
+}

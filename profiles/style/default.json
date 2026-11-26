@@ -1,0 +1,26 @@
+{
+  "param_space": "style-v1",
+  "pipeline": "pipeline-v1",
+  "values": {
+    "contrast": 1.3072,
+    "pivot": -0.2499,
+    "highlight_rolloff": 1.0,
+    "shadow_lift": 0.006476,
+    "saturation": 1.01778,
+    "hue_warm": -9.298,
+    "hue_green": -10.008,
+    "hue_blue": 7.064,
+    "shadow_tint": 0.014634,
+    "highlight_tint": 0.006556
+  },
+  "derived_from": [
+    "2026-11-27_001"
+  ],
+  "metrics": {
+    "n_comparisons": 204,
+    "consistency_rate": 0.619,
+    "consistency_checks": 21,
+    "posterior_std_mean": 3.8726
+  },
+  "updated_at": "2026-11-27T02:47:22+09:00"
+}
