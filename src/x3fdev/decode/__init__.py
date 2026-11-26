@@ -51,6 +51,15 @@ class DecodeMeta:
     def to_json(self) -> str:
         return json.dumps(asdict(self), ensure_ascii=False)
 
+    @staticmethod
+    def from_dict(d: dict[str, Any]) -> DecodeMeta:
+        d = dict(d)
+        dec = d.pop("decoder")
+        decoder = DecoderInfo(dec["name"], dec["commit"], tuple(dec["options"]))
+        if d.get("as_shot_neutral") is not None:
+            d["as_shot_neutral"] = tuple(d["as_shot_neutral"])
+        return DecodeMeta(decoder=decoder, **d)
+
 
 @dataclass(frozen=True)
 class DecodedImage:

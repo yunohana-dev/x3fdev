@@ -129,5 +129,52 @@ def decode(
     log.info("書き出しました: %s（%dx%d）", output, w, h)
 
 
+@app.command()
+def develop(
+    paths: Annotated[list[Path], typer.Argument(help="X3F のファイルまたはディレクトリ")],
+    output: Annotated[Path, typer.Option("--output", "-o", help="出力ディレクトリ")],
+    recursive: Annotated[bool, typer.Option("-r", help="ディレクトリを再帰的にたどる")] = False,
+    style: Annotated[str, typer.Option("--style", help="スタイルの名前")] = "default",
+    camera_key: Annotated[str | None, typer.Option("--camera", help="機種を上書きする")] = None,
+    quality: Annotated[int, typer.Option("--quality", min=1, max=100)] = 95,
+    overwrite: Annotated[bool, typer.Option("--overwrite", help="既存の出力を上書きする")] = False,
+    save_sidecar: Annotated[bool, typer.Option("--save-sidecar")] = False,
+    from_sidecar: Annotated[bool, typer.Option("--from-sidecar")] = False,
+    jobs: Annotated[int, typer.Option("--jobs", min=1)] = 1,
+) -> None:
+    """X3F を現像し、JPEG に書き出す。"""
+    from x3fdev.cache import Cache
+    from x3fdev.develop import develop_file, list_inputs
+    from x3fdev.pipeline import OutputParams
+
+    if save_sidecar or from_sidecar or jobs != 1:
+        raise _fail("--save-sidecar、--from-sidecar、--jobs は M4 で実装します")
+    root = _root()
+    try:
+        files = list_inputs(paths, recursive)
+        cache_ = Cache(root, X3fExtract.locate(root))
+    except (FileNotFoundError, ExternalCommandError) as e:
+        raise _fail(str(e)) from e
+    if not files:
+        raise _fail("X3F がありません")
+
+    out_params = OutputParams(jpeg_quality=quality)
+    failed = 0
+    for i, f in enumerate(files, 1):
+        log.info("[%d/%d] %s", i, len(files), f)
+        try:
+            r = develop_file(root, cache_, f, output, style, camera_key, out_params, overwrite)
+        except (camera.UnknownCameraError, ValueError, ExternalCommandError, RuntimeError) as e:
+            log.error("失敗しました: %s: %s", f, e)
+            failed += 1
+            continue
+        if not r.skipped and r.params is not None:
+            pi = r.params.per_image
+            wb = f"{pi.wb.temp:.0f}K/{pi.wb.tint:+.1f}" if pi.wb else "-"
+            log.info("  -> %s（%s、露出 %+.2f EV、WB %s）", r.output, r.model, pi.exposure_ev, wb)
+    if failed:
+        raise _fail(f"{failed} 件の現像に失敗しました")
+
+
 if __name__ == "__main__":
     app()
