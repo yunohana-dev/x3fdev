@@ -1,0 +1,84 @@
+{
+  "model": "dp2",
+  "pipeline": "pipeline-v1",
+  "decoder": {
+    "name": "x3f_extract",
+    "commit": "e8b48cac0de92c1f0e694ac87a9e0fc31d65cbe3",
+    "options": [
+      "-dng"
+    ]
+  },
+  "matrix": [
+    [
+      1.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      1.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "exposure_offset_ev": 1.052,
+  "lut": null,
+  "fit": {
+    "refs": [
+      {
+        "x3f_sha256": "5b75b8ff4111441a0eee54bfad152cfa62c76b7727f74c14bcfc656971ca552b",
+        "tiff_sha256": "4fea995872a2edd9a2a3a20c122f78f73a8b8947d51386347bb77ba99d6dc524"
+      },
+      {
+        "x3f_sha256": "cb3300f9b77d6340788244969a47c986a7c62510f739e0f869c2c7664d12d702",
+        "tiff_sha256": "64c1a0ce8309b576de516cafd36435e159a1692a0a780e8651e99521723a11d5"
+      },
+      {
+        "x3f_sha256": "13e17654ab92c7881da6b0f78d80f351e23f0ccc4ad154a0459a365efc0dced9",
+        "tiff_sha256": "ca1040effa5bdfea5949e7bf44b259945ade381706eb6d6394b0dcbb68b59240"
+      },
+      {
+        "x3f_sha256": "f61e5ae3d93599fddabf1cea5a61b1509b244a9cf6928cabda13558323a76aec",
+        "tiff_sha256": "61201ee567f725a666478b3224ec904761aa43cf3e79f9d21d8f31d1343a003b"
+      },
+      {
+        "x3f_sha256": "3a75d17e3f112d5d29eeb95f56e19cb40fb2ee521ced198ca95e7a9ada7c27cc",
+        "tiff_sha256": "76d67bd955f69fe6bf6565d9b2be4e1a5f8bb5f23561df53d1eff82a1a7b12ca"
+      },
+      {
+        "x3f_sha256": "271ca0543dbaff74677132411f5f7a6dec3ed5dcadb3e1f819b1f7d29a931121",
+        "tiff_sha256": "f2ed1f9a7b41a519c3d522c5fe2c1c14f3c851fb0514944bc2712c8a2dcd2ec5"
+      }
+    ],
+    "delta_e2000_mean": 1.632,
+    "delta_e2000_p95": 3.314,
+    "delta_e2000_mean_before": 5.298,
+    "delta_e2000_p95_before": 7.667,
+    "delta_e2000_mean_wb_matched": 1.436,
+    "delta_e2000_p95_wb_matched": 3.137,
+    "exposure_offset_std_ev": 0.022,
+    "exposure_only": true,
+    "fitted_matrix": [
+      [
+        0.985386,
+        -0.020416,
+        -0.031973
+      ],
+      [
+        0.010709,
+        1.011156,
+        0.002067
+      ],
+      [
+        0.008806,
+        0.000865,
+        1.013532
+      ]
+    ]
+  },
+  "updated_at": "2026-11-27T02:16:50+09:00"
+}

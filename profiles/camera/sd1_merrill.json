@@ -1,0 +1,96 @@
+{
+  "model": "sd1_merrill",
+  "pipeline": "pipeline-v1",
+  "decoder": {
+    "name": "x3f_extract",
+    "commit": "e8b48cac0de92c1f0e694ac87a9e0fc31d65cbe3",
+    "options": [
+      "-dng"
+    ]
+  },
+  "matrix": [
+    [
+      1.065735,
+      0.134356,
+      -0.088908
+    ],
+    [
+      0.022577,
+      0.915648,
+      0.01401
+    ],
+    [
+      -0.054869,
+      -0.031742,
+      1.140186
+    ]
+  ],
+  "exposure_offset_ev": 0.924,
+  "lut": null,
+  "fit": {
+    "refs": [
+      {
+        "x3f_sha256": "3d46f91efe6b8256c6bd42597cc7d1bfb8a38b9a458930fbdeb1e5d35fd8a2c3",
+        "tiff_sha256": "faabb65f64c9539e962e04e190719bf1f912bd1bbf96a52abccf34714a5f22be"
+      },
+      {
+        "x3f_sha256": "c6d31910db9b4b49665e20c0efe119056a538dcda34366c5f8dd1ce566a72d85",
+        "tiff_sha256": "c41b27650ab238886015a09fd88cb703822c3841c60c945053e3d0d4d802358f"
+      },
+      {
+        "x3f_sha256": "78ea33401af99b505237a985e9c50fa80b4b7d2ab7c083d6346fceaff358de2a",
+        "tiff_sha256": "2e7764aa974642fce9879a222421f254061036f85ef1d3ba428a9795d6cd4780"
+      },
+      {
+        "x3f_sha256": "1803a3dd0f6cc28d062d362b4413324c3e30d9178a2776c7ee1ba7535454322a",
+        "tiff_sha256": "af93c92dd25b5bb8232162567c1682b3bcb059e28b1faae352fc72babd029c58"
+      },
+      {
+        "x3f_sha256": "96df00a1b2c0f77b6a0a940dc4e35037a79860d9c03f2190b4ec8b85a7ffd37a",
+        "tiff_sha256": "7720f95018c25d403bdf0b56867a28557f473a0c81130b2bc33bf409f85c70a9"
+      },
+      {
+        "x3f_sha256": "89e3104a1096d32b354735f4e6969a6db481f3f2249d1b536e43900bab28b0ff",
+        "tiff_sha256": "501c778578defd691299b9d39701d67c3f28e2e1e0932894e18912f35ab5499d"
+      },
+      {
+        "x3f_sha256": "a9ccbc0c2baa054d7a444359c3e74909ea00b0aee0b5cd762a502e6d4f9dfdaa",
+        "tiff_sha256": "ef641a58c2e73d7f51b786fb46f868652d4c0d4147de3244c8f808242a96cb90"
+      },
+      {
+        "x3f_sha256": "7644d05d07ae1e0c25feb7c7ff78d26ae5bf5b403f5532be5ca5f1f8158f9667",
+        "tiff_sha256": "507f0dbfc09d054ef9766b862a45e1b2c478d1be5a8cf2130ff5c05fa4e5323d"
+      },
+      {
+        "x3f_sha256": "ef08a542ce6a01d16bd85d984b8217733818d64956ccfee6dd7bd889944c175b",
+        "tiff_sha256": "4e136a43b785282660791b46b816102750fcaef63273e677bbf601701e3d25d1"
+      }
+    ],
+    "delta_e2000_mean": 6.317,
+    "delta_e2000_p95": 12.188,
+    "delta_e2000_mean_before": 7.457,
+    "delta_e2000_p95_before": 14.114,
+    "delta_e2000_mean_wb_matched": 4.4,
+    "delta_e2000_p95_wb_matched": 10.439,
+    "exposure_offset_std_ev": 0.09,
+    "exposure_only": false,
+    "fitted_matrix": [
+      [
+        1.065735,
+        0.134356,
+        -0.088908
+      ],
+      [
+        0.022577,
+        0.915648,
+        0.01401
+      ],
+      [
+        -0.054869,
+        -0.031742,
+        1.140186
+      ]
+    ]
+  },
+  "updated_at": "2026-11-27T02:17:33+09:00"
+}

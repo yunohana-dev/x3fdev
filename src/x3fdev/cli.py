@@ -130,6 +130,85 @@ def decode(
 
 
 @app.command()
+def calibrate(
+    refs: Annotated[
+        Path, typer.Option("--refs", help="X3F と SPP の TIFF の組を置いたディレクトリ")
+    ],
+    camera_key: Annotated[str | None, typer.Option("--camera", help="機種を上書きする")] = None,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="結果を表示するだけでプロファイルを書かない")
+    ] = False,
+    exposure_only: Annotated[
+        bool,
+        typer.Option(
+            "--exposure-only", help="色補正行列は恒等のままにし、露出のオフセットだけを求める"
+        ),
+    ] = False,
+) -> None:
+    """基準画像（SPP の標準設定の出力）から、カメラプロファイルを作る。"""
+    from x3fdev.cache import Cache
+    from x3fdev.calibrate import calibrate as run_calibrate
+    from x3fdev.calibrate import find_pairs, write_profile
+    from x3fdev.profiles import camera_profile_path
+
+    root = _root()
+    if not refs.is_dir():
+        raise _fail(f"ディレクトリがありません: {refs}")
+    pairs = find_pairs(refs)
+    if not pairs:
+        raise _fail(f"X3F と TIFF の組がありません: {refs}")
+    try:
+        models = {
+            camera.detect(camera.read_metadata(p.x3f), override=camera_key).model for p in pairs
+        }
+        if len(models) != 1:
+            raise _fail(f"複数の機種が混ざっています: {sorted(m.key for m in models)}")
+        model = models.pop()
+        cache_ = Cache(root, X3fExtract.locate(root))
+        result = run_calibrate(cache_, pairs, model, exposure_only=exposure_only)
+    except (camera.UnknownCameraError, ValueError, ExternalCommandError, RuntimeError) as e:
+        raise _fail(str(e)) from e
+
+    fit = result.profile["fit"]
+    typer.echo(f"機種: {model.key}（{len(pairs)} 組）")
+    typer.echo(
+        "ΔE2000（平均 / 95 パーセンタイル）。前: 補正なし、後: 行列を適用、"
+        "後+WB: さらに WB の差も合わせた場合"
+    )
+    typer.echo(f"{'画像':<16}{'前':>14}{'後':>14}{'後+WB':>14}{'露出':>8}")
+    for r in result.per_image:
+        cells = "".join(
+            f"{r[k]['mean']:>8.2f} / {r[k]['p95']:<4.1f}"
+            for k in ("delta_e2000_before", "delta_e2000_after", "delta_e2000_after_wb")
+        )
+        typer.echo(f"{r['name']:<16}{cells}{r['exposure_to_match_ev']:>+8.2f}")
+    typer.echo(
+        f"全体: ΔE2000 平均 {fit['delta_e2000_mean_before']:.2f} → {fit['delta_e2000_mean']:.2f}、"
+        f"95 パーセンタイル {fit['delta_e2000_p95_before']:.2f} → {fit['delta_e2000_p95']:.2f}"
+        f"（WB の差も合わせた場合 {fit['delta_e2000_mean_wb_matched']:.2f} / "
+        f"{fit['delta_e2000_p95_wb_matched']:.2f}）"
+    )
+    typer.echo(
+        f"露出のオフセット: {result.profile['exposure_offset_ev']:+.3f} EV"
+        f"（画像ごとのばらつき 標準偏差 {fit['exposure_offset_std_ev']:.2f}）"
+    )
+    if exposure_only:
+        typer.echo(
+            "--exposure-only: 色補正行列は恒等にします"
+            "（ΔE の「後」は行列をフィットした場合の参考値）"
+        )
+    typer.echo("色補正行列:")
+    for row in result.profile["matrix"]:
+        typer.echo("  " + "  ".join(f"{v:+.4f}" for v in row))
+    if dry_run:
+        typer.echo("--dry-run のため、プロファイルは書きません")
+        return
+    path = camera_profile_path(root, model)
+    write_profile(path, result.profile)
+    typer.echo(f"書き出しました: {path}")
+
+
+@app.command()
 def develop(
     paths: Annotated[list[Path], typer.Argument(help="X3F のファイルまたはディレクトリ")],
     output: Annotated[Path, typer.Option("--output", "-o", help="出力ディレクトリ")],

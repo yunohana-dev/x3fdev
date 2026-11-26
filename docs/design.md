@@ -162,12 +162,13 @@ x3fdev/
 
 ### 処理
 
-1. X3F をデコードし、カメラプロファイルを適用する直前の段階まで処理する
-2. 基準の TIFF を linear に戻す
-3. 縮小した上で位置合わせを行う（SPP が歪曲補正などで幾何を変えている可能性があるため。ECC または位相相関）
-4. 白飛び・黒つぶれの画素とエッジ付近を除外し、3×3 行列をロバストな最小二乗でフィットする
-5. ΔE2000 の平均と 95 パーセンタイルを表示する。行列で不足なら、小さな 3D LUT（例: 9³）を追加する
-6. 位置合わせが不安定な場合は、画素単位をやめて領域統計（ブロック平均）でフィットする
+1. X3F をデコードし、カメラプロファイルを適用する直前の段階まで処理する（縮小画像で）
+2. 基準の TIFF を linear に戻し、作業色空間にする。縦位置の写真は SPP が回転して書き出すので、向きをそろえる
+3. 位相相関で位置ずれを確かめる（縮小画像で 3 px を超えたらエラー）。M2 の 35 組では、幾何は SPP と一致していた
+4. 白飛び・黒つぶれの画素とエッジ付近を除外し、色補正行列をフィットする。トーンの差（SPP の階調）と画像ごとの WB の差を分離しながら推定し、恒等行列へのリッジ正則化をかける（詳細は ADR 0002）
+5. ΔE2000 の平均と 95 パーセンタイルを、補正前・補正後・参考値（SPP の WB に合わせた場合）で表示する
+6. 露出のオフセット（既定のスタイルで基準画像と同じ明るさになる露出補正の中央値）を求める
+7. `--exposure-only` では、行列を恒等のままにし、露出のオフセットだけを求める（基準画像の色が好みに合わない機種向け。M2 で DP2 に使用）
 
 ## 8. チューニング（`tune`）
 
@@ -272,8 +273,9 @@ x3fdev/
 ```json
 {"model": "dp0_quattro", "pipeline": "pipeline-v1",
  "decoder": {"name": "x3f_extract", "commit": "...", "options": ["..."]},
- "matrix": [[...], [...], [...]], "exposure_offset_ev": 0.72, "lut": null,
- "fit": {"refs": [{"x3f_sha256": "...", "tiff_sha256": "..."}], "delta_e2000_mean": 1.8, "delta_e2000_p95": 4.2},
+ "matrix": [[...], [...], [...]], "exposure_offset_ev": 0.712, "lut": null,
+ "fit": {"refs": [{"x3f_sha256": "...", "tiff_sha256": "..."}], "delta_e2000_mean": 3.0, "delta_e2000_p95": 5.84,
+         "delta_e2000_mean_before": 2.91, "delta_e2000_p95_before": 6.2, "exposure_only": false, "fitted_matrix": [[...], [...], [...]], "...": "..."},
  "updated_at": "..."}
 ```
 
@@ -296,7 +298,7 @@ x3fdev/
 x3fdev info FILE [--json]
 x3fdev decode FILE --output OUT.tif [--camera MODEL]
 
-x3fdev calibrate --refs DIR [--camera MODEL] [--dry-run]
+x3fdev calibrate --refs DIR [--camera MODEL] [--exposure-only] [--dry-run]
 
 x3fdev tune init   --style NAME --refs DIR
 x3fdev tune run    --input PATH... [--style NAME] [--sample N] [--range-scale 1.0] [--port 8765] [--resume SESSION_ID] [-r]
