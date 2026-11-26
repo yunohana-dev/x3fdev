@@ -5,12 +5,16 @@ description = "Sigma X3F（Foveon RAW）を好みに合わせて自動現像し�
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "botorch>=0.18.1",
     "colour-science>=0.4.7",
+    "fastapi>=0.165.0",
     "numpy>=2.5.5",
     "opencv-python-headless>=5.1.0.95",
     "pillow>=13.0.0",
     "tifffile>=2026.11.16",
+    "torch>=2.15.0",
     "typer>=0.29.3",
+    "uvicorn>=0.54.0",
 ]
 
 [project.scripts]
@@ -45,3 +49,11 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

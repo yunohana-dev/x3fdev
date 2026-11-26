@@ -255,5 +255,155 @@ def develop(
         raise _fail(f"{failed} 件の現像に失敗しました")
 
 
+tune_app = typer.Typer(no_args_is_help=True, help="スタイルのチューニング")
+app.add_typer(tune_app, name="tune")
+
+
+@tune_app.command("init")
+def tune_init(
+    style: Annotated[str, typer.Option("--style")] = "default",
+    refs: Annotated[Path | None, typer.Option("--refs")] = None,
+) -> None:
+    """参照画像からスタイルの初期値を作る（M6 で実装）。"""
+    raise _fail("tune init は M6 で実装します")
+
+
+@tune_app.command("run")
+def tune_run(
+    inputs: Annotated[
+        list[Path] | None, typer.Option("--input", help="X3F のファイルまたはディレクトリ")
+    ] = None,
+    style: Annotated[str, typer.Option("--style", help="スタイルの名前")] = "default",
+    sample: Annotated[int, typer.Option("--sample", min=1, help="評価に使う画像の枚数")] = 20,
+    range_scale: Annotated[
+        float, typer.Option("--range-scale", min=0.1, help="探す範囲の幅の倍率（例: 1.1）")
+    ] = 1.0,
+    port: Annotated[int, typer.Option("--port")] = 8765,
+    resume: Annotated[str | None, typer.Option("--resume", help="再開するセッションの ID")] = None,
+    recursive: Annotated[bool, typer.Option("-r", help="ディレクトリを再帰的にたどる")] = False,
+) -> None:
+    """評価用の画像を選び、ブラウザでペア比較を行う。"""
+    from x3fdev.cache import Cache
+    from x3fdev.develop import list_inputs
+    from x3fdev.pipeline import PIPELINE_VERSION
+    from x3fdev.pipeline.param_space import PARAM_SPACE, search_bounds
+    from x3fdev.tune import bounds_for, usable_sessions
+    from x3fdev.tune.engine import TuningEngine
+    from x3fdev.tune.sampling import select_images
+    from x3fdev.tune.session import SessionImage, create_session, load_session
+    from x3fdev.web import serve
+
+    root = _root()
+    try:
+        cache_ = Cache(root, X3fExtract.locate(root))
+        if resume:
+            session = load_session(root, resume)
+            if session.info.param_space != PARAM_SPACE:
+                raise _fail(
+                    f"セッション {resume} は {session.info.param_space} 用です"
+                    f"（現在は {PARAM_SPACE}）"
+                )
+            if session.info.pipeline != PIPELINE_VERSION:
+                log.warning(
+                    "セッション %s は %s で作られました（現在は %s）",
+                    resume,
+                    session.info.pipeline,
+                    PIPELINE_VERSION,
+                )
+            style = session.info.style_name
+        else:
+            if not inputs:
+                raise _fail("--input か --resume を指定してください")
+            files = list_inputs(inputs, recursive)
+            selected = select_images(files, sample)
+            session = create_session(
+                root,
+                style,
+                PARAM_SPACE,
+                PIPELINE_VERSION,
+                range_scale,
+                search_bounds(range_scale),
+                [SessionImage(s.sha256, str(s.path.resolve()), s.model) for s in selected],
+            )
+            log.info("セッション %s を作りました（%d 枚）", session.info.id, len(selected))
+        others, _ = usable_sessions(root, style)
+        others = [s for s in others if s.info.id != session.info.id]
+        prior = [c for s in others for c in s.comparisons]
+        bounds = bounds_for([*others, session])
+        engine = TuningEngine(root, cache_, session, bounds, prior)
+        engine.start()
+    except (FileNotFoundError, ValueError, ExternalCommandError, RuntimeError) as e:
+        raise _fail(str(e)) from e
+    serve(engine, port)
+    n = len(session.comparisons)
+    typer.echo(f"セッション {session.info.id}: {n} 回の比較を記録しました")
+    typer.echo(f"再開: uv run x3fdev tune run --resume {session.info.id}")
+    typer.echo(f"学習: uv run x3fdev tune fit --style {style}")
+
+
+@tune_app.command("fit")
+def tune_fit(
+    style: Annotated[str, typer.Option("--style")] = "default",
+    sessions: Annotated[list[str] | None, typer.Option("--sessions")] = None,
+) -> None:
+    """評価ログからスタイルを学習し、profiles/style/<name>.json を更新する。"""
+    from x3fdev.tune import describe_value, fit_style, write_style
+
+    root = _root()
+    try:
+        fs = fit_style(root, style, sessions)
+    except (ValueError, FileNotFoundError) as e:
+        raise _fail(str(e)) from e
+    for sid, reason in fs.skipped:
+        log.warning("セッション %s を除外しました: %s", sid, reason)
+    typer.echo(f"セッション: {', '.join(fs.sessions)}（比較 {fs.n_comparisons} 回）")
+    if fs.consistency_total:
+        rate = fs.consistency_agree / fs.consistency_total
+        typer.echo(f"一貫性: {rate:.0%}（{fs.consistency_agree}/{fs.consistency_total}）")
+    typer.echo(f"事後の不確かさ: {fs.posterior_std_mean:.3f}")
+    for k, v in fs.values.items():
+        typer.echo(f"  {k:<16} {describe_value(k, v)}")
+    path = write_style(root, style, fs)
+    typer.echo(f"書き出しました: {path}")
+
+
+@tune_app.command("status")
+def tune_status(
+    style: Annotated[str, typer.Option("--style")] = "default",
+    as_json: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
+    """セッション、評価の一貫性、学習の収束度を表示する。"""
+    from x3fdev.tune import describe_value
+    from x3fdev.tune import status as get_status
+
+    root = _root()
+    st = get_status(root, style)
+    if as_json:
+        typer.echo(json.dumps(st, ensure_ascii=False, indent=2))
+        return
+    typer.echo(f"スタイル: {style}（{st['param_space']}）")
+    for r in st["sessions"]:
+        c = r["consistency"]
+        cs = f"{c['agree']}/{c['total']}" if c["total"] else "-"
+        typer.echo(
+            f"  {r['id']}  画像 {r['images']}  回答 {r['answered']}（学習 {r['learnable']}）"
+            f"  一貫性 {cs}  範囲 x{r['range_scale']}"
+        )
+    for s in st["skipped"]:
+        typer.echo(f"  除外: {s['id']}（{s['reason']}）")
+    tc = st["total"]["consistency"]
+    if tc["total"]:
+        typer.echo(
+            f"一貫性（全体）: {tc['agree'] / tc['total']:.0%}（{tc['agree']}/{tc['total']}）"
+        )
+    if st["progress"]:
+        typer.echo("事後の不確かさの推移（比較の回数: 値。小さいほど確か）:")
+        typer.echo("  " + "  ".join(f"{p['n']}: {p['posterior_std_mean']}" for p in st["progress"]))
+    if st["style"]:
+        typer.echo(f"現在のスタイル（{st['style']['updated_at']}）:")
+        for k, v in st["style"]["values"].items():
+            typer.echo(f"  {k:<16} {describe_value(k, v)}")
+
+
 if __name__ == "__main__":
     app()

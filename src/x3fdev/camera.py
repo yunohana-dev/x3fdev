@@ -84,6 +84,25 @@ def read_metadata(path: Path) -> dict[str, Any]:
     return meta
 
 
+def read_metadata_many(paths: list[Path], chunk: int = 200) -> list[dict[str, Any]]:
+    """複数の X3F のメタデータをまとめて読む（exiftool の起動回数を減らす）。
+
+    順序は paths と同じ。
+    """
+    out: list[dict[str, Any]] = []
+    for i in range(0, len(paths), chunk):
+        part = paths[i : i + chunk]
+        res = run([exiftool_path(), "-j", "-n", *(f"-{t}" for t in _TAGS), *map(str, part)])
+        by_src = {}
+        for item in json.loads(res.stdout):
+            by_src[item.pop("SourceFile")] = item
+        for p in part:
+            if str(p) not in by_src:
+                raise ValueError(f"exiftool がメタデータを返しませんでした: {p}")
+            out.append(by_src[str(p)])
+    return out
+
+
 @dataclass(frozen=True)
 class Detection:
     model: CameraModel

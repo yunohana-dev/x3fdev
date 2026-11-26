@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>x3fdev チューニング</title>
+<style>
+  /* 色の判断に影響しないよう、無彩色の暗いグレーを背景にする */
+  :root { --bg: #2b2b2b; --fg: #d8d8d8; --dim: #8a8a8a; --accent: #e0e0e0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+    font: 14px/1.5 system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  header { display: flex; gap: 20px; align-items: baseline; padding: 8px 16px; flex-wrap: wrap; }
+  header .title { font-weight: 600; }
+  header .stat { color: var(--dim); }
+  header .stat b { color: var(--fg); font-weight: 500; }
+  main { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 8px; min-height: 0; }
+  .pane { position: relative; display: flex; align-items: center; justify-content: center; min-height: 0;
+    outline: 2px solid transparent; outline-offset: -2px; }
+  .pane img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+  .pane.crop { overflow: auto; align-items: flex-start; justify-content: flex-start; }
+  .pane.crop img { max-width: none; max-height: none; }
+  .pane.flash { outline-color: var(--accent); }
+  .label { position: absolute; top: 6px; left: 8px; color: var(--dim); font-size: 12px; }
+  footer { padding: 6px 16px 10px; color: var(--dim); display: flex; gap: 18px; flex-wrap: wrap; }
+  kbd { border: 1px solid #555; border-bottom-width: 2px; border-radius: 4px; padding: 0 5px;
+    color: var(--fg); font: 12px ui-monospace, monospace; }
+  #msg { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(43,43,43,.85); font-size: 18px; }
+  #msg.show { display: flex; }
+</style>
+</head>
+<body>
+<header>
+  <span class="title">x3fdev チューニング</span>
+  <span class="stat">セッション <b id="session">-</b></span>
+  <span class="stat">画像 <b id="image">-</b></span>
+  <span class="stat">回答 <b id="answered">0</b>（学習に使う <b id="learnable">0</b>、過去 <b id="prior">0</b>）</span>
+  <span class="stat">一貫性 <b id="consistency">-</b></span>
+  <span class="stat">不確かさ <b id="std">-</b></span>
+  <span class="stat">表示 <b id="view">全体</b></span>
+</header>
+<main>
+  <div class="pane" id="pane-left"><span class="label">左</span><img id="img-left" alt=""></div>
+  <div class="pane" id="pane-right"><span class="label">右</span><img id="img-right" alt=""></div>
+</main>
+<footer>
+  <span><kbd>←</kbd>/<kbd>→</kbd> 好ましい方</span>
+  <span><kbd>↓</kbd> 同等</span>
+  <span><kbd>S</kbd> スキップ</span>
+  <span><kbd>Z</kbd> 等倍（中央）の切り替え</span>
+  <span><kbd>Q</kbd> 終了</span>
+</footer>
+<div id="msg"></div>
+<script>
+"use strict";
+let pairId = null, view = "fit", busy = false, shownAt = 0;
+const $ = (id) => document.getElementById(id);
+
+function message(text) {
+  $("msg").textContent = text || "";
+  $("msg").classList.toggle("show", !!text);
+}
+
+function updateStats(s) {
+  $("session").textContent = s.session;
+  $("image").textContent = s.image ? `${s.image}（${s.image_index + 1}/${s.n_images}）` : "-";
+  $("answered").textContent = s.answered;
+  $("learnable").textContent = s.learnable;
+  $("prior").textContent = s.prior;
+  const c = s.consistency;
+  $("consistency").textContent = c.total ? `${Math.round(100 * c.agree / c.total)}%（${c.agree}/${c.total}）` : "-";
+  $("std").textContent = s.posterior_std ?? "-";
+  $("view").textContent = view === "fit" ? "全体" : "等倍（中央）";
+}
+
+async function fetchBlob(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(await r.text());
+  return URL.createObjectURL(await r.blob());
+}
+
+async function loadImages() {
+  // 2 枚とも読み込んでから同時に表示する（片方だけ先に見えないように）
+  const [l, r] = await Promise.all(["left", "right"].map(
+    (side) => fetchBlob(`/api/img/${pairId}/${side}?view=${view}`)));
+  for (const [side, url] of [["left", l], ["right", r]]) {
+    const img = $(`img-${side}`);
+    if (img.src) URL.revokeObjectURL(img.src);
+    img.src = url;
+    $(`pane-${side}`).classList.toggle("crop", view === "crop");
+  }
+}
+
+async function waitReady() {
+  for (;;) {
+    const s = await (await fetch("/api/state")).json();
+    if (s.failed) { message("次の組の準備に失敗しました。ターミナルのログを確認してください"); throw new Error("failed"); }
+    if (s.ready) return s;
+    message("次の組を準備しています…");
+    await new Promise((res) => setTimeout(res, 150));
+  }
+}
+
+async function next() {
+  busy = true;
+  try {
+    const s = await waitReady();
+    pairId = s.pair_id;
+    view = "fit";
+    await loadImages();
+    updateStats(s);
+    message("");
+    shownAt = performance.now();
+  } finally { busy = false; }
+}
+
+async function answer(choice) {
+  if (busy || !pairId) return;
+  busy = true;
+  const rt = Math.round(performance.now() - shownAt);
+  if (choice === "left" || choice === "right") {
+    $(`pane-${choice}`).classList.add("flash");
+    setTimeout(() => $(`pane-${choice}`).classList.remove("flash"), 150);
+  }
+  try {
+    const r = await fetch("/api/answer", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pair_id: pairId, choice, rt_ms: rt }) });
+    if (!r.ok) { message(`記録に失敗しました: ${await r.text()}`); return; }
+  } finally { busy = false; }
+  await next();
+}
+
+async function toggleView() {
+  if (busy || !pairId) return;
+  busy = true;
+  view = view === "fit" ? "crop" : "fit";
+  try {
+    message(view === "crop" ? "等倍の画像を準備しています…" : "");
+    await loadImages();
+    message("");
+    $("view").textContent = view === "fit" ? "全体" : "等倍（中央）";
+  } finally { busy = false; }
+}
+
+async function quit() {
+  await fetch("/api/quit", { method: "POST" });
+  pairId = null;
+  message("終了しました。このタブは閉じてかまいません");
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.repeat) return;
+  const k = e.key;
+  if (k === "ArrowLeft") answer("left");
+  else if (k === "ArrowRight") answer("right");
+  else if (k === "ArrowDown") answer("equal");
+  else if (k === "s" || k === "S") answer("skip");
+  else if (k === "z" || k === "Z") toggleView();
+  else if (k === "q" || k === "Q") quit();
+  else return;
+  e.preventDefault();
+});
+
+next().catch((e) => message(String(e)));
+</script>
+</body>
+</html>
