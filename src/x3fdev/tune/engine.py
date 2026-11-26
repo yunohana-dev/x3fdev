@@ -38,6 +38,14 @@ from x3fdev.tune.session import LEARNABLE, Choice, Comparison, Session, consiste
 log = logging.getLogger(__name__)
 
 REPEAT_EVERY = 10  # この回数ごとに、過去の組を再提示して一貫性を測る
+
+# 収束の目安: 学習に使う比較が MIN 回以上で、直近 WINDOW 回の比較での
+# 「LAG 回前の最良点との効用の差」（utility_gap）の中央値が THRESHOLD 未満
+# （M3 で、ユーザーの評価ログ 204 回に当てはめて決めた。約 70 回で達する）
+CONVERGENCE_MIN = 50
+CONVERGENCE_LAG = 10
+CONVERGENCE_WINDOW = 20
+CONVERGENCE_THRESHOLD = 0.5
 JPEG_QUALITY = 92
 View = Literal["fit", "crop"]
 
@@ -94,6 +102,8 @@ class TuningEngine:
         self.current: Pair | None = None
         self.queued: Pair | None = None
         self.metrics: Metrics | None = None
+        self.best_history: list[tuple[int, dict[str, float]]] = []  # (学習に使う比較の数, 最良点)
+        self.gaps: list[tuple[int, float]] = []  # (学習に使う比較の数, utility_gap)
         self.stopped = False
         self.presented = len(session.comparisons)
         self.pool = ThreadPoolExecutor(2)
@@ -169,13 +179,53 @@ class TuningEngine:
                     a, b = b, a
                 return Pair(uuid.uuid4().hex[:12], img_idx, a, b, True, orig.pair_id)
 
-        model = PreferenceModel(self._learnable_pairs(), self.bounds, seed=n)
+        pairs = self._learnable_pairs()
+        model = PreferenceModel(pairs, self.bounds, seed=n)
         self.metrics = model.metrics()
         best, challenger = model.propose()
+        self._record_best(model, len(pairs), best)
         best, challenger = round_values(best), round_values(challenger)
         if self.rng.random() < 0.5:
             best, challenger = challenger, best
         return Pair(uuid.uuid4().hex[:12], img, best, challenger)
+
+    def _record_best(self, model: PreferenceModel, count: int, best: dict[str, float]) -> None:
+        if model.model is not None:
+            old = [b for c, b in self.best_history if c <= count - CONVERGENCE_LAG]
+            if old:
+                with self.lock:
+                    self.gaps.append((count, model.utility_gap(best, old[-1])))
+        with self.lock:
+            self.best_history.append((count, best))
+
+    def _bootstrap_convergence(self) -> None:
+        """再開時に、過去の評価ログから収束の目安の履歴を作る（バックグラウンド）。"""
+        pairs = self._learnable_pairs()
+        n = len(pairs)
+        start = n - CONVERGENCE_WINDOW - CONVERGENCE_LAG
+        if start < 3:
+            return
+        for count in range(start, n, 5):
+            if self.stopped:
+                return
+            m = PreferenceModel(pairs[:count], self.bounds, seed=count)
+            self._record_best(m, count, m.best())
+        with self.lock:
+            self.best_history.sort(key=lambda x: x[0])
+            self.gaps.sort(key=lambda x: x[0])
+
+    def convergence(self) -> dict[str, object]:
+        """収束の目安（lock を持った状態で呼ぶ）。"""
+        learnable = len(self._learnable_pairs())
+        recent = [g for c, g in self.gaps if c > learnable - CONVERGENCE_WINDOW and np.isfinite(g)]
+        gap = float(np.median(recent)) if len(recent) >= 3 else None
+        reached = gap is not None and learnable >= CONVERGENCE_MIN and gap < CONVERGENCE_THRESHOLD
+        return {
+            "gap": None if gap is None else round(gap, 2),
+            "threshold": CONVERGENCE_THRESHOLD,
+            "min_comparisons": CONVERGENCE_MIN,
+            "reached": reached,
+        }
 
     def _prepare(self) -> Pair:
         pair = self._make_pair()
@@ -212,6 +262,7 @@ class TuningEngine:
     def start(self) -> None:
         self.current = self._prepare()
         self.worker.start()
+        threading.Thread(target=self._bootstrap_convergence, daemon=True).start()
 
     def answer(self, pair_id: str, choice: Choice, rt_ms: int) -> None:
         with self.lock:
@@ -263,4 +314,5 @@ class TuningEngine:
                 if m is None or np.isnan(m.posterior_std_mean)
                 else round(m.posterior_std_mean, 3),
                 "session": self.session.info.id,
+                "convergence": self.convergence(),
             }

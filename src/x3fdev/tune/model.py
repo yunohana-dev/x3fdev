@@ -151,12 +151,27 @@ class PreferenceModel:
             v = acq(torch.stack([b, pool], dim=1))
         return best, from_unit(pool[int(v.argmax())].numpy(), self.bounds)
 
+    def utility_gap(self, a: dict[str, float], b: dict[str, float]) -> float:
+        """今のモデルから見た、a の効用と b の効用の差。事後平均のばらつきで割った値。
+
+        収束の目安に使う: 少し前の最良点 b が、今の最良点 a とほぼ同じくらい好ましいなら小さい。
+        """
+        if self.model is None:
+            return float("nan")
+        x = torch.tensor(np.stack([to_unit(a, self.bounds), to_unit(b, self.bounds)]))
+        mu, _ = self._posterior(x.to(torch.float64))
+        spread = float(self._posterior(self._sobol_ref())[0].std())
+        return float(mu[0] - mu[1]) / spread if spread > 0 else float("nan")
+
+    @staticmethod
+    def _sobol_ref() -> torch.Tensor:
+        sobol = torch.quasirandom.SobolEngine(len(NAMES), scramble=True, seed=123)  # type: ignore[no-untyped-call]
+        return sobol.draw(512).to(torch.float64)
+
     def metrics(self) -> Metrics:
         if self.model is None:
             return Metrics(self.n, float("nan"))
-        sobol = torch.quasirandom.SobolEngine(len(NAMES), scramble=True, seed=123)  # type: ignore[no-untyped-call]
-        x = sobol.draw(512)
-        mu, sd = self._posterior(x.to(torch.float64))
+        mu, sd = self._posterior(self._sobol_ref())
         spread = float(mu.std())
         return Metrics(self.n, float(sd.mean()) / spread if spread > 0 else float("nan"))
 

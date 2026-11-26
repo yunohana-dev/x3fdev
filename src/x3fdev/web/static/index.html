@@ -29,6 +29,7 @@
   #msg { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
     background: rgba(43,43,43,.85); font-size: 18px; }
   #msg.show { display: flex; }
+  #converged { color: #9fd49f; }
 </style>
 </head>
 <body>
@@ -39,6 +40,8 @@
   <span class="stat">回答 <b id="answered">0</b>（学習に使う <b id="learnable">0</b>、過去 <b id="prior">0</b>）</span>
   <span class="stat">一貫性 <b id="consistency">-</b></span>
   <span class="stat">不確かさ <b id="std">-</b></span>
+  <span class="stat" title="直近の比較で、少し前の最良点が今の最良点からどれだけ劣るか（小さいほど落ち着いている）">最良点の変化 <b id="gap">-</b></span>
+  <span class="stat" id="converged" hidden>目安に達しました（<kbd>Q</kbd> で終了できます）</span>
   <span class="stat">表示 <b id="view">全体</b></span>
 </header>
 <main>
@@ -72,6 +75,9 @@ function updateStats(s) {
   const c = s.consistency;
   $("consistency").textContent = c.total ? `${Math.round(100 * c.agree / c.total)}%（${c.agree}/${c.total}）` : "-";
   $("std").textContent = s.posterior_std ?? "-";
+  const cv = s.convergence;
+  $("gap").textContent = cv.gap === null ? "-" : `${cv.gap}（目安 ${cv.threshold} 未満、${cv.min_comparisons} 回以上）`;
+  $("converged").hidden = !cv.reached;
   $("view").textContent = view === "fit" ? "全体" : "等倍（中央）";
 }
 
