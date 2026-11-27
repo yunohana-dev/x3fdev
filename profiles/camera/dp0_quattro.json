@@ -10,131 +10,131 @@
   },
   "matrix": [
     [
-      1.027364,
-      -0.005523,
-      -0.020984
+      1.057123,
+      0.008281,
+      -0.0453
     ],
     [
-      0.012179,
-      1.008744,
-      -0.017165
+      -0.000636,
+      1.012574,
+      -0.016145
     ],
     [
-      0.013298,
-      -0.025939,
-      0.965871
+      -0.055879,
+      -0.050406,
+      1.065325
     ]
   ],
-  "exposure_offset_ev": 0.712,
+  "exposure_offset_ev": 0.678,
   "lut": null,
   "fit": {
     "refs": [
       {
+        "x3f_sha256": "80175f759cc9e36e5097829372ca305a73ac7c42122228edd2f4ed547f219562",
+        "tiff_sha256": "a5b8f037e60fdd31fcc810814992b6576056bb9b89935a2432229bea25795997"
+      },
+      {
         "x3f_sha256": "684da361d1e8842f95e7b6b9f1b129dc510ebc96656b08ab8fe5543027c0a231",
-        "tiff_sha256": "bddc0bb197ec85d1bd466d04a35be74dee9f236e58e854399deacf98b16aac0b"
+        "tiff_sha256": "6ee2942eaf9b60cc6a893ff4ba7af14bbbfff2ee207272a9cf9365517d4381de"
       },
       {
         "x3f_sha256": "68cfbb3e344488cbb935765c590d4eb8e8926cc818eac4e1710b60341bff67ff",
-        "tiff_sha256": "35eb3461e7a6c7749226ec018a06f0839a377ac5a9c883f9ff33c25a61c08e68"
-      },
-      {
-        "x3f_sha256": "f6569867837dae0d1a95577b9bb73fb9d1f0607befee487c2469b3978cc2c896",
-        "tiff_sha256": "9d56c9d0c499a31ddfe0fe45600227f50f0a7728ded358f3c2626575a0dfe955"
+        "tiff_sha256": "b0d00f1c455d1a7e6d8eff42de4c3a6268bdb179d23882c7e2b387cd8ab47357"
       },
       {
         "x3f_sha256": "6d2b75026163d818f9a13a53b37388c3bb31ed1acaebc9650ba64b796fa02cee",
-        "tiff_sha256": "8509229463a1048f396c10b6beea0299e54057f9af6b78293121c557be4607b3"
-      },
-      {
-        "x3f_sha256": "5adee385c049715cd5e41fd46bb3a5e9bce3186b5fe658b61cac0bfa286ecb88",
-        "tiff_sha256": "6a6e40c2f7a6383a2e0deb1c9a4205b0eda470d7df537c0b14bbce2432ce0665"
-      },
-      {
-        "x3f_sha256": "e08350228a9a510ba1cd208afb4a830d96f3795f9862034aef88ae30fd153d47",
-        "tiff_sha256": "64629c766f17d51881b72f3e6b330be3f9261d19322f6f5bbf9d041af970959c"
-      },
-      {
-        "x3f_sha256": "e3266ef88e5c14b85b4d5f036682bda7ea91a4680bfc220a17d391c665a709fa",
-        "tiff_sha256": "6b2b168327a198e5f74eb058c94b1c4cf30fdbab2ce8a26e3952aed7ea0d0b60"
+        "tiff_sha256": "c7bb26c1feaea82440a1dc500283b03f160f0990742d5193282ed7467497bdcf"
       },
       {
         "x3f_sha256": "333d4bfd7ef856e3b7061bec62857ac89c90a78cadddeb1660fef85ce4db72d4",
-        "tiff_sha256": "9c8e3f77f80d8d3d51322648002e33be1132ad7104bb667535650560dee4ca5b"
+        "tiff_sha256": "e216c233316caa9709e0ff591abd96a6a3cb760c22be2a9f4ffa4ce9b20458ad"
       },
       {
-        "x3f_sha256": "0d104055d14c9d2542ff7af86287d28c8b3da88ca8faca286a31f2f4836f7898",
-        "tiff_sha256": "1327cfa9112425388105064dc4e3fc96541b94cd7bc7157faf458b1b4dcab80c"
+        "x3f_sha256": "24d31ae41b5d9391684f82e741b76bf451db99b69eada485406b2dce90b34e16",
+        "tiff_sha256": "5cab19e5a626a4efe5618eca5cb36e3d82384182f52fa7f6bb0f5dd134e58342"
       },
       {
         "x3f_sha256": "3438cfd2e82ad30ec8ed78d34e23a7c0e8f104779e73a5924cb4ac48a17ec97c",
-        "tiff_sha256": "0a3249a0cd4f611cd597510d453547986639913b66703fdd45352de6c4b6f92f"
+        "tiff_sha256": "ac46fb30d0b2b08bffb15984223b75eea1621ff8cba533991bfe1dd8e21b9f4b"
       },
       {
-        "x3f_sha256": "3c31075920257a074729cd3844dfcf5ae2d92f44bcf7afb413fb592d2cf2f8dd",
-        "tiff_sha256": "66846e1e1be69448f864dd823d9959bf99890df6dfd8955dea2ff33a87f2a0bd"
-      },
-      {
-        "x3f_sha256": "86c35420eb515fe3d2096d5c6d50546828ddb8515e9d7fc2d99f7f0bf451f3e0",
-        "tiff_sha256": "31dbf4f3c48513a939f5083197500e0b16f44d1ff69a13885157172eaffdef4c"
+        "x3f_sha256": "5380339793995bda5ea6506ecc32b0c64baf7de12a318745fa9876af8deb4986",
+        "tiff_sha256": "e3b3ed5dc32b0feb3b6781ff58378f8e170e8a38ac47c1b1d4336568204f548c"
       },
       {
         "x3f_sha256": "cea0164d42d50ac3c366d0deaf2692b58b3834b59a05bef8a81da1cf73cb5729",
-        "tiff_sha256": "0242f60d7cddd6d784058ca51439bdb96e081c0eab0a9d38bc0184ccd29dca8e"
+        "tiff_sha256": "318631973a4a0c433d6e5bf94bdf5f8850549320eee9633474d44ce1f1a9b53f"
       },
       {
         "x3f_sha256": "c7300a82ca638b4fd373ba2b68069b53c158bed731fe2f954f549a763fbc086d",
-        "tiff_sha256": "61fbd03efd3a78743afe477787c1afe09fee4567ab5a2eac4fc2c2d3e854861c"
-      },
-      {
-        "x3f_sha256": "909b7ca0f938c628d4ae8e431fdeceb2e0563d7682b3d7fc63dfc5561281dab9",
-        "tiff_sha256": "a2247d88a3e73db9607c208a3231c1ec8e287bc2b568d470f87ac1f49c5687b5"
+        "tiff_sha256": "731f5ec5bf5758d91dc7f26d7f340ab0cf1321b43a712fbf0f6e7acd291f0610"
       },
       {
         "x3f_sha256": "a877d6896c4d15bd2eef662abbd57bea90e060f8625da5d77929157a4e21ecb8",
-        "tiff_sha256": "5bdef14bf1b9090c38232a46be29300313fc03dae52b9ec39405cf43bebd36be"
+        "tiff_sha256": "05edd55c58a3a870862392fd51cb4395a96780cfa2185083b47995d50c902099"
       },
       {
-        "x3f_sha256": "02a0092ddde10179d06648b17a9308516c84f21ed26671200425da86bd179db2",
-        "tiff_sha256": "f6bf6d81eadb9842140b6185e29a8cc0980379d08f95c29ca7715bb9fcdc5ae4"
+        "x3f_sha256": "57de528810dc3e3309a8cf2af936efe21ed5f98ec0841987e5e2194d1364476e",
+        "tiff_sha256": "0d90059b9e309dd01f4e1acacfc237eeef1f8b6055f13c831c64bd587196f88d"
+      },
+      {
+        "x3f_sha256": "4734c5cbf17aa6d7d50447f43233534762df4426f83ffd63da49e92518828e42",
+        "tiff_sha256": "8b3930a634f04bba01dc83a6f31128b3e4868c8b20ac8edbb50d5e3e147ba63b"
+      },
+      {
+        "x3f_sha256": "0dfec89191c12a0e13adc4824ae22c5f1af299197ac437715b7b4709e2a3a960",
+        "tiff_sha256": "c8bb02c4db22c1dacaa68880d0d5659cfc6c70d51634ccec58eb44117f43d2b6"
+      },
+      {
+        "x3f_sha256": "af53128786e52e5456cfad9c3b11aa26c2cae834cbbfb96f3d61303f67926508",
+        "tiff_sha256": "8263dfda9acdb238e04bfddb1e312ff4f437c03e5f34b84db81c87913cc1e2c4"
       },
       {
         "x3f_sha256": "9c8fc1161b5e7da05b2779346e2e2f66ebbd3c2a592d5c6c0c6c1ff41153a302",
-        "tiff_sha256": "80e4bd3a226740f8fe896005f1ba1e77268b88328d92b99657f74be1e6d51554"
-      },
-      {
-        "x3f_sha256": "42118c8234f4f7921525b2e97a46395021a3e9998f608ef773d7606ab062be42",
-        "tiff_sha256": "f117bd92bd19060719e250d6143ab84457c22af8d194c02fca2470a9513bb6b4"
+        "tiff_sha256": "d1eaa9fc5311bef775f7321b6d347f1d4de94025a729bfe88a87bb8c2c512240"
       },
       {
         "x3f_sha256": "69bf282c4ff1c53d7a424e1f6d4851a27146369795a495b5f5dee108dd0853cd",
-        "tiff_sha256": "015b98bc24451f24b021760929986149e46bd979ada79da8a7bc73b063768f5c"
+        "tiff_sha256": "c8801d96a8c760b54a7dccae6dcc72940c7865a42c7851c60bf47e8a5ab9f4d1"
+      },
+      {
+        "x3f_sha256": "2569c92b5aebd76a40d993a90676e2e59011556d07859714fbd64377f61f9f2d",
+        "tiff_sha256": "53fa8158cc963380a4ee306389dadc7160bfba6370da33582df49b791723c715"
+      },
+      {
+        "x3f_sha256": "1af687b84850fa1c67c0d6d1361daf0e56a8be29567015fce3f3ad0424f2e5e1",
+        "tiff_sha256": "95d0b6866f29e9ba9f926ae3cb53c52e5399f314ead3366e8f0c9750d1b8cf57"
+      },
+      {
+        "x3f_sha256": "9793c6a149391407b3b469014964ec1fb98af2b736fa01d92fc88a510aca694e",
+        "tiff_sha256": "624b7b07dad711bd9ebb54103bb09e458a51305217570e40c4cf760ef4bd6a4b"
       }
     ],
-    "delta_e2000_mean": 2.995,
-    "delta_e2000_p95": 5.836,
-    "delta_e2000_mean_before": 2.906,
-    "delta_e2000_p95_before": 6.196,
-    "delta_e2000_mean_wb_matched": 2.264,
-    "delta_e2000_p95_wb_matched": 5.603,
-    "exposure_offset_std_ev": 0.203,
+    "delta_e2000_mean": 2.889,
+    "delta_e2000_p95": 6.272,
+    "delta_e2000_mean_before": 3.095,
+    "delta_e2000_p95_before": 6.714,
+    "delta_e2000_mean_wb_matched": 2.623,
+    "delta_e2000_p95_wb_matched": 6.478,
+    "exposure_offset_std_ev": 0.229,
     "exposure_only": false,
     "fitted_matrix": [
       [
-        1.027364,
-        -0.005523,
-        -0.020984
+        1.057123,
+        0.008281,
+        -0.0453
       ],
       [
-        0.012179,
-        1.008744,
-        -0.017165
+        -0.000636,
+        1.012574,
+        -0.016145
       ],
       [
-        0.013298,
-        -0.025939,
-        0.965871
+        -0.055879,
+        -0.050406,
+        1.065325
       ]
     ]
   },
-  "updated_at": "2026-11-27T02:19:47+09:00"
+  "updated_at": "2026-11-28T00:17:14+09:00"
 }
