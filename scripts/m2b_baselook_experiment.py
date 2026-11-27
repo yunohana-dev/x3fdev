@@ -105,6 +105,9 @@ def main() -> None:
     ap.add_argument("--iters", type=int, default=2000)
     ap.add_argument("--lut-smooth", type=float, default=10.0)
     ap.add_argument("--tag", default="")
+    ap.add_argument(
+        "--shared-sliders", action="store_true", help="オート出力のスライダーを共通の 1 組にする"
+    )
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     root = find_project_root(Path.cwd())
@@ -120,12 +123,18 @@ def main() -> None:
         f"機種: {model.key}  学習 {len(data['train'])} 組"
         f"（calib {sum(d.kind == 'calib' for d in data['train'])}、"
         f"auto {sum(d.kind == 'auto' for d in data['train'])}）  検証 {len(data['holdout'])} 組",
-        f"反復 {args.iters}  LUT の滑らかさ {args.lut_smooth}",
+        f"反復 {args.iters}  LUT の滑らかさ {args.lut_smooth}"
+        f"  スライダーの共有 {args.shared_sliders}",
         "",
     ]
     for mode in args.modes:
         logging.info("== %s", mode)
-        cfg = bf.FitConfig(slider_mode=mode, iters=args.iters, lut_smooth=args.lut_smooth)
+        cfg = bf.FitConfig(
+            slider_mode=mode,
+            iters=args.iters,
+            lut_smooth=args.lut_smooth,
+            shared_auto_sliders=args.shared_sliders,
+        )
         res = bf.fit(data["train"], mat, off, cfg)
         de_cal, de_auto = [], []
         for d in data["train"]:

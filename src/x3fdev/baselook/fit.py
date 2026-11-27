@@ -52,6 +52,9 @@ class FitConfig:
     reg_exposure: float = 0.02
     reg_wb: float = 0.5
     huber: float = 5.0
+    # True: オート出力の組のスライダーを全画像で共通の 1 組にする（現像時はスライダーを予測せず
+    # 固定値を使うので、その条件でベースルックを合わせる）。False: 画像ごとに推定する
+    shared_auto_sliders: bool = False
 
 
 @dataclass
@@ -119,7 +122,8 @@ def fit(data: list[PairData], matrix: np.ndarray, offset_ev: float, cfg: FitConf
     tone_top.requires_grad_(True)
     lut = torch.zeros((bm.LUT_SIZE,) * 3 + (3,), dtype=F, requires_grad=True)
     exp_raw = torch.zeros(len(data), dtype=F, requires_grad=True)
-    sl_raw = torch.zeros((len(data), 4), dtype=F, requires_grad=True)
+    sl_raw = torch.zeros((1 if cfg.shared_auto_sliders else len(data), 4), dtype=F)
+    sl_raw.requires_grad_(True)
     wb_raw = torch.zeros((len(wb_keys), 3), dtype=F, requires_grad=True)
     opt = torch.optim.Adam([tone_raw, tone_top, lut, exp_raw, sl_raw, wb_raw], lr=cfg.lr)
     # 学習率を余弦で下げる（終盤の値の揺れを抑える）
@@ -127,7 +131,7 @@ def fit(data: list[PairData], matrix: np.ndarray, offset_ev: float, cfg: FitConf
 
     def per_image_values() -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         e = exp_raw * is_auto
-        sl = torch.tanh(sl_raw) * SLIDER_LIMITS * is_auto[:, None]
+        sl = torch.tanh(sl_raw).expand(len(data), 4) * SLIDER_LIMITS * is_auto[:, None]
         return e, sl, _wb_gain(wb_raw)[wb_idx]
 
     hist: list[float] = []
