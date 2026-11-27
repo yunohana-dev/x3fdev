@@ -123,14 +123,15 @@ x3fdev/
 
 機種のキーは小文字のスネークケースにする: `dp0_quattro`、`dp2`、`sd1_merrill`。
 
-ユーザーが用意する画像の置き場所（`X3FDEV_TEST_SAMPLES` の下）:
+ユーザーが用意する画像の置き場所（`X3FDEV_TEST_SAMPLES` の下）。各フォルダの中身・ファイル数・選び方は README.md「準備するデータ」に一元化する:
 
 ```
 <機種のキー>/
-  decode/     # デコードの検証用の X3F
+  decode/     # X3F のみ。テスト用（学習には使わない）
   calib/      # X3F と標準基準画像の組
-  training/   # X3F と SPP オート出力の組（ベースルックと自動調整モデルの学習用。機種ごとの量の目安は ADR 0004）
-  holdout/    # X3F と SPP オート出力の組（学習に使わない検証用。dp0 Quattro は 10 組）
+  training/   # X3F と SPP オート出力の組（学習用。calib/ と一部重複させる）
+  holdout/    # X3F と SPP オート出力の組（検証用。training/、calib/ と重複させない）
+  spp_settings.txt
 ```
 
 カメラ JPEG の組は用意しない。X3F にはフル解像度のカメラ JPEG が埋め込まれていて（埋め込み JPEG）、ツールが取り出す（M2b の前の調査で確認。dp0 Quattro 5424×3616、DP2 2640×1760、SD1 Merrill 4704×3136。JPEG の品質の推定値 98〜100、色差のサブサンプリング 4:2:2。RAW＋JPEG で記録された JPEG とは ΔE2000 で 0.00 の差）。
