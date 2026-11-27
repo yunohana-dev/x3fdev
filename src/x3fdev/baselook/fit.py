@@ -97,7 +97,8 @@ def _wb_gain(g: torch.Tensor) -> torch.Tensor:
 
 
 def _loss_terms(pred: torch.Tensor, ref_lab: torch.Tensor, huber: float) -> torch.Tensor:
-    de = torch.linalg.norm(bm.to_lab(pred) - ref_lab, dim=1)
+    # 基準画像（16bit TIFF）は 0〜1 に収まっているので、こちらも同じ範囲に切り詰めて比べる
+    de = torch.linalg.norm(bm.to_lab(torch.clamp(pred, 0.0, 1.0)) - ref_lab, dim=1)
     return torch.where(de < huber, 0.5 * de**2 / huber, de - 0.5 * huber)
 
 
@@ -121,6 +122,8 @@ def fit(data: list[PairData], matrix: np.ndarray, offset_ev: float, cfg: FitConf
     sl_raw = torch.zeros((len(data), 4), dtype=F, requires_grad=True)
     wb_raw = torch.zeros((len(wb_keys), 3), dtype=F, requires_grad=True)
     opt = torch.optim.Adam([tone_raw, tone_top, lut, exp_raw, sl_raw, wb_raw], lr=cfg.lr)
+    # 学習率を余弦で下げる（終盤の値の揺れを抑える）
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=cfg.iters, eta_min=cfg.lr * 0.05)
 
     def per_image_values() -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         e = exp_raw * is_auto
@@ -147,6 +150,7 @@ def fit(data: list[PairData], matrix: np.ndarray, offset_ev: float, cfg: FitConf
         loss = data_loss + reg
         loss.backward()  # type: ignore[no-untyped-call]
         opt.step()
+        sched.step()
         hist.append(float(data_loss))
         if it % 200 == 0 or it == cfg.iters - 1:
             log.info("  %4d: データ %.3f  正則化 %.3f", it, float(data_loss), float(reg))

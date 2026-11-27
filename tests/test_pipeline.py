@@ -153,3 +153,25 @@ def test_search_bounds_scale_and_hard_limits() -> None:
     assert search_bounds(1.0)["saturation"] == (0.6, 1.5)
     p = STYLE_PARAM_BY_NAME["saturation"]
     assert p.hard_min <= p.min < p.max <= p.hard_max
+
+
+def test_white_balance_from_unit_gain_is_as_shot() -> None:
+    from x3fdev.pipeline import as_shot_white_balance, white_balance_from_gain
+
+    a = as_shot_white_balance(META)
+    b = white_balance_from_gain(META, [1.0, 1.0, 1.0])
+    assert b.temp == pytest.approx(a.temp, abs=1.0)
+    assert b.tint == pytest.approx(a.tint, abs=0.05)
+
+
+def test_white_balance_from_gain_neutralizes_gray() -> None:
+    """ゲイン d の世界で白になる灰色が、変換した WB で無彩色になる。"""
+    from x3fdev.pipeline import as_shot_white_balance, input_to_working, white_balance_from_gain
+
+    d = np.array([1.08, 1.0, 0.9])
+    wb0 = as_shot_white_balance(META)
+    wb_m0, cm0, _ = input_to_working(META, wb0)
+    raw = np.linalg.solve(cm0 @ wb_m0, 1.0 / d)  # 撮影時の WB で (1/d) に写る灰色
+    wb_m1, cm1, _ = input_to_working(META, white_balance_from_gain(META, d))
+    out = cm1 @ wb_m1 @ raw
+    assert np.ptp(out) < 2e-3 * out.mean()

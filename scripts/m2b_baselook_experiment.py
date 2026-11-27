@@ -22,13 +22,15 @@ import logging
 import pickle
 from pathlib import Path
 
+import cv2
 import numpy as np
 from PIL import Image
 
 from x3fdev import camera
 from x3fdev.baselook import fit as bf
 from x3fdev.cache import Cache
-from x3fdev.calibrate import find_pairs, prepare_pair, to_samples
+from x3fdev.calibrate import find_pairs, prepare_pair
+from x3fdev.calibrate.fit import F32
 from x3fdev.external import X3fExtract
 from x3fdev.pipeline import color as pc
 from x3fdev.pipeline.output import gamut_compress, srgb_oetf
@@ -36,6 +38,23 @@ from x3fdev.profiles import load_camera_profile
 from x3fdev.root import find_project_root, tmp_dir
 
 TRAIN_SAMPLES = 5000
+EVAL_SAMPLES = 40_000
+DATA_VERSION = "v2"  # ハイライトの復元を入れ、明るい部分も学習に使う
+
+
+def sample_mask(scene: F32, ref_encoded: F32) -> np.ndarray:
+    """ベースルックの学習に使う画素: エッジ付近と、基準画像が真っ黒の画素だけを除く。
+
+    calibrate と違い、飽和しかけた明るい部分（雲など）も含める。SPP が明るい部分を
+    どう描くかを、ベースルックに学ばせるため（ハイライトの復元が前提）。
+    """
+    ok = (ref_encoded > 0.01).any(axis=2) & np.isfinite(scene).all(axis=2)
+    y = np.log1p(ref_encoded @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32) * 50)
+    gx = cv2.Sobel(y.astype(np.float32), cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(y.astype(np.float32), cv2.CV_32F, 0, 1, ksize=3)
+    g = np.hypot(gx, gy)
+    ok &= g < np.percentile(g, 70)
+    return cv2.erode(ok.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
 
 
 def to_srgb8(lin: np.ndarray) -> np.ndarray:
@@ -48,7 +67,7 @@ def stats(de: np.ndarray) -> str:
 
 
 def load_data(root: Path, model_dir: Path) -> dict:
-    cache_file = tmp_dir(root) / "m2b" / f"{model_dir.name}_data.pkl"
+    cache_file = tmp_dir(root) / "m2b" / f"{model_dir.name}_data_{DATA_VERSION}.pkl"
     if cache_file.exists():
         return pickle.loads(cache_file.read_bytes())
     cache = Cache(root, X3fExtract.locate(root))
@@ -62,10 +81,12 @@ def load_data(root: Path, model_dir: Path) -> dict:
             if model is None:
                 model = camera.detect(camera.read_metadata(pair.x3f)).model
             p = prepare_pair(cache, pair, model)
-            s = to_samples(p, rng)
-            n = TRAIN_SAMPLES if folder != "holdout" else len(s.ours)
-            idx = rng.choice(len(s.ours), min(n, len(s.ours)), replace=False)
-            d = bf.PairData(p.name, kind, s.ours[idx], s.ref[idx])
+            cand = np.flatnonzero(sample_mask(p.scene, p.ref_encoded))
+            n = TRAIN_SAMPLES if folder != "holdout" else EVAL_SAMPLES
+            idx = rng.choice(cand, min(n, len(cand)), replace=False)
+            d = bf.PairData(
+                p.name, kind, p.scene.reshape(-1, 3)[idx], p.ref_lin.reshape(-1, 3)[idx]
+            )
             if folder == "holdout":
                 out["holdout"].append(d)
                 out["holdout_full"][p.name] = (p.scene, p.ref_lin)

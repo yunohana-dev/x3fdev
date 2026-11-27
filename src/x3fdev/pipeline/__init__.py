@@ -15,6 +15,7 @@ import numpy.typing as npt
 from x3fdev.decode import DecodeMeta
 from x3fdev.pipeline import color
 from x3fdev.pipeline.color import Img, Mat3, apply_matrix
+from x3fdev.pipeline.highlight import reconstruct_highlights
 from x3fdev.pipeline.output import SharpenMode, to_srgb8
 from x3fdev.pipeline.param_space import HUE_PARAMS, PARAM_SPACE, validate_style
 from x3fdev.pipeline.style import apply_style_color
@@ -106,6 +107,24 @@ def camera_neutral(meta: DecodeMeta, wb: WhiteBalance) -> npt.NDArray[np.float64
     return np.asarray(y_as * (cm @ xyz), dtype=np.float64)
 
 
+def white_balance_from_gain(meta: DecodeMeta, gain: npt.ArrayLike) -> WhiteBalance:
+    """作業色空間での対角のゲイン d（撮影時の WB からの差）を、色温度と色かぶり補正にする。
+
+    撮影時の WB で作業色空間に (1/d) と写る灰色が、新しい WB で無彩色になるように中立色を選ぶ
+    （ベースルックの同時推定は WB の差をゲインで推定するため、その結果を現像の形に直すのに使う）。
+    """
+    assert meta.color_matrix1 is not None and meta.camera_calibration1 is not None
+    n0 = _camera_neutral_from_meta(meta)
+    fm = np.asarray(meta.forward_matrix1)
+    cm = color.XYZ_TO_REC2020 @ color.BRADFORD_D50_TO_D65 @ fm
+    cm_inv = np.linalg.inv(cm)
+    # d = 1 のときに撮影時の中立色そのものになるよう、白の像で割って比にする
+    n_new = n0 * (cm_inv @ (1.0 / np.asarray(gain, dtype=np.float64))) / (cm_inv @ np.ones(3))
+    xyz = np.linalg.inv(np.asarray(meta.color_matrix1)) @ n_new
+    temp, tint = color.xy_to_temp_tint(color.xyz_to_xy(xyz))
+    return WhiteBalance(temp=round(temp, 1), tint=round(tint, 2))
+
+
 def input_to_working(meta: DecodeMeta, wb: WhiteBalance | None) -> tuple[Mat3, Mat3, float]:
     """デコード結果 → 作業色空間の変換を、WB の段と色変換の段に分けて返す。
 
@@ -136,7 +155,7 @@ def input_to_working(meta: DecodeMeta, wb: WhiteBalance | None) -> tuple[Mat3, M
 
 
 def scene_linear(data: Img, meta: DecodeMeta, params: DevelopParams) -> Img:
-    """黒レベル → WB → 飽和のクリップ → カメラプロファイル → 露出補正。
+    """黒レベル → WB とハイライトの復元 → カメラプロファイル → 露出補正。
 
     シーンの linear 値（作業色空間）を返す。
     """
@@ -145,10 +164,8 @@ def scene_linear(data: Img, meta: DecodeMeta, params: DevelopParams) -> Img:
     if pi.black != 0.0:
         x = ((x - np.float32(pi.black)) / np.float32(1.0 - pi.black)).astype(np.float32)
     wb_m, cm, clip = input_to_working(meta, pi.wb)
-    x = apply_matrix(x, wb_m)
-    if np.isfinite(clip):
-        # 飽和したチャンネルがある画素は、全チャンネルを同じ値で頭打ちにして白にそろえる
-        x = np.minimum(x, np.float32(clip))
+    # カメラの色空間の入力では、飽和したチャンネルを復元し、飽和に近い画素を白に寄せる
+    x = reconstruct_highlights(x, wb_m) if np.isfinite(clip) else apply_matrix(x, wb_m)
     ev = params.camera_profile.exposure_offset_ev + pi.exposure_ev
     m = np.asarray(params.camera_profile.matrix, dtype=np.float64) @ cm * 2.0**ev
     return apply_matrix(x, m)
