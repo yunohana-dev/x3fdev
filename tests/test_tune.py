@@ -35,7 +35,7 @@ def _comp(pid: str, choice: str, left: float, right: float, **kw: object) -> Com
 
 def test_session_append_and_resume(tmp_path: Path) -> None:
     s = create_session(
-        tmp_path, "default", "style-v1", "pipeline-v1", 1.1, search_bounds(1.1),
+        tmp_path, "default", "style-v2", "pipeline-v2", 1.1, search_bounds(1.1),
         [SessionImage("abc", "/x/a.X3F", "dp2")],
     )  # fmt: skip
     s.append(_comp("p1", "left", 1.2, 1.4))
@@ -46,7 +46,7 @@ def test_session_append_and_resume(tmp_path: Path) -> None:
     r = load_session(tmp_path, s.info.id)
     assert [c.pair_id for c in r.comparisons] == ["p1", "p2"]
     assert r.info.range_scale == 1.1
-    assert r.info.bounds["contrast"] == pytest.approx((0.75, 1.85))
+    assert r.info.bounds["contrast"] == pytest.approx((-0.44, 0.44))
 
 
 def test_consistency_counts_only_learnable_repeats() -> None:
@@ -81,7 +81,7 @@ def test_model_learns_preference_direction() -> None:
         pairs.append((vx, vy) if vx["contrast"] > vy["contrast"] else (vy, vx))
     m = PreferenceModel(pairs, b)
     best = m.best()
-    assert best["contrast"] > 1.6
+    assert best["contrast"] > 0.25  # 範囲 -0.4〜0.4 の上側
     first, second = m.propose()
     for v in (first, second):
         for n in NAMES:

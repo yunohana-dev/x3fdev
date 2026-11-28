@@ -1,13 +1,15 @@
-"""スタイルの色の操作（純粋関数）: 彩度 → 色相シフト → シャドウ・ハイライトの色味。
+"""スタイルの操作（純粋関数）: 彩度・色相シフト・シャドウとハイライトの色味、明瞭度。
 
-入力・出力は表示の linear 値（作業色空間 Rec.2020）。操作は Oklab で行う。
+入力・出力は表示の linear 値（作業色空間 Rec.2020）。色の操作は Oklab で行う。
+pipeline-v2 で使うのは色相シフトと明瞭度（彩度はベースルックのスライダーで扱う）。
 """
 
 from __future__ import annotations
 
+import cv2
 import numpy as np
 
-from x3fdev.pipeline.color import Img, oklab_to_rec2020, rec2020_to_oklab
+from x3fdev.pipeline.color import REC2020_LUMA, Img, oklab_to_rec2020, rec2020_to_oklab
 
 # 色相シフトの対象範囲（Oklab の色相角の中心と広がり、度）
 HUE_BANDS: dict[str, tuple[float, float]] = {
@@ -56,3 +58,31 @@ def apply_style_color(
 
     out = np.stack([L, a2, b2], axis=-1).astype(np.float32)
     return oklab_to_rec2020(out)
+
+
+# 明瞭度のぼかしの半径（画像の長辺に対する比。縮小画像と等倍で同じ見え方にするため比で持つ）
+CLARITY_SIGMA_FRAC = 0.01
+
+
+def _encode(y: Img) -> Img:
+    out = np.where(
+        y <= 0.0031308, 12.92 * y, 1.055 * np.power(np.maximum(y, 0.0031308), 1 / 2.4) - 0.055
+    )
+    return out.astype(np.float32, copy=False)
+
+
+def _decode(u: Img) -> Img:
+    out = np.where(u <= 0.04045, u / 12.92, np.power((np.maximum(u, 0.04045) + 0.055) / 1.055, 2.4))
+    return out.astype(np.float32, copy=False)
+
+
+def apply_clarity(rgb: Img, amount: float, long_edge: int) -> Img:
+    """明瞭度: 符号化した輝度にアンシャープマスクをかけ、RGB の比を保って明るさを変える。"""
+    y = np.maximum(rgb @ REC2020_LUMA.astype(np.float32), 1e-8)
+    u = _encode(y)
+    blur = cv2.GaussianBlur(
+        u, (0, 0), CLARITY_SIGMA_FRAC * long_edge, borderType=cv2.BORDER_REFLECT
+    )
+    u2 = np.clip(u + np.float32(amount) * (u - blur), 0.0, None)
+    out: Img = (rgb * (_decode(u2) / y)[..., None]).astype(np.float32, copy=False)
+    return out

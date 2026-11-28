@@ -1,5 +1,8 @@
 """パイプライン: デコード後の画像に現像パラメータを順に適用して出力画像を得る。
 
+pipeline-v2（M2b）: 黒レベル → WB とハイライトの復元 → カメラプロファイル → 露出 →
+ベースルック（トーンカーブ → 3D LUT → スライダー）→ 色相シフト → 明瞭度 → 出力段。
+
 すべて純粋関数（入力の配列とパラメータ → 出力の配列）。ファイル I/O はしない。
 同じ現像パラメータで出力が変わる変更をしたら PIPELINE_VERSION を上げる（design.md 12 章）。
 """
@@ -7,7 +10,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import numpy.typing as npt
@@ -17,12 +20,21 @@ from x3fdev.pipeline import color
 from x3fdev.pipeline.color import Img, Mat3, apply_matrix
 from x3fdev.pipeline.highlight import reconstruct_highlights
 from x3fdev.pipeline.output import SharpenMode, to_srgb8
-from x3fdev.pipeline.param_space import HUE_PARAMS, PARAM_SPACE, validate_style
-from x3fdev.pipeline.style import apply_style_color
-from x3fdev.pipeline.tone import ToneMode, apply_tone
+from x3fdev.pipeline.param_space import (
+    HUE_PARAMS,
+    PARAM_SPACE,
+    SLIDER_PARAMS,
+    STYLE_PARAM_BY_NAME,
+    default_style,
+    validate_style,
+)
+from x3fdev.pipeline.style import apply_clarity, apply_style_color
 
-PIPELINE_VERSION = "pipeline-v1"
-TONE_MODE: ToneMode = "hybrid"
+if TYPE_CHECKING:
+    # baselook.model が pipeline.color を使うので、実行時の import は関数の中で行う（循環を避ける）
+    from x3fdev.baselook.model import LookParams
+
+PIPELINE_VERSION = "pipeline-v2"
 
 __all__ = ["PARAM_SPACE", "PIPELINE_VERSION"]
 
@@ -38,6 +50,9 @@ class PerImageParams:
     exposure_ev: float  # その写真だけの露出補正（カメラプロファイルのオフセットに加える）
     wb: WhiteBalance | None  # None: 入力が WB 適用済み（外部 TIFF）
     black: float = 0.0  # 追加の黒レベル（正規化後の linear 値）
+    # 自動調整モデルのスライダー（contrast, shadow, highlight, saturation）。
+    # スタイルの値を足して使う
+    sliders: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
 
 
 # カメラプロファイルがないときの露出のオフセット。dp0 Quattro の基準画像 19 組で、
@@ -71,6 +86,7 @@ class DevelopParams:
     """現像パラメータ一式（サイドカーファイルの resolved に相当）。"""
 
     camera_profile: CameraProfileValues
+    base_look: LookParams
     style: dict[str, float]
     per_image: PerImageParams
     output: OutputParams = field(default_factory=OutputParams)
@@ -131,7 +147,8 @@ def input_to_working(meta: DecodeMeta, wb: WhiteBalance | None) -> tuple[Mat3, M
     戻り値: (wb_matrix, color_matrix, clip_level)
     - wb_matrix: デコード結果 → WB 適用後のカメラの色空間
     - color_matrix: WB 適用後 → 作業色空間（linear Rec.2020）
-    - clip_level: WB 適用後に全チャンネルをこの値でクリップする（飽和の偽色を防ぐ）
+    - clip_level: 白レベルが WB 適用後にとる値の最小。有限ならカメラの色空間の入力で、
+      ハイライトの復元（highlight.py）を行う。無限なら WB 適用済みの入力（外部 TIFF）
     """
     if meta.color_space == "srgb_linear":
         if wb is not None:
@@ -154,44 +171,72 @@ def input_to_working(meta: DecodeMeta, wb: WhiteBalance | None) -> tuple[Mat3, M
 # --- 本体 -------------------------------------------------------------------
 
 
-def scene_linear(data: Img, meta: DecodeMeta, params: DevelopParams) -> Img:
-    """黒レベル → WB とハイライトの復元 → カメラプロファイル → 露出補正。
+def scene_linear(
+    data: Img,
+    meta: DecodeMeta,
+    profile: CameraProfileValues,
+    per_image: PerImageParams,
+    style: dict[str, float] | None = None,
+) -> Img:
+    """黒レベル → WB（スタイルの warmth を含む）とハイライトの復元 → カメラプロファイル → 露出。
 
-    シーンの linear 値（作業色空間）を返す。
+    シーンの linear 値（作業色空間）を返す。style が None なら、スタイル 0 とする。
     """
-    pi = params.per_image
+    pi = per_image
     x = data
     if pi.black != 0.0:
         x = ((x - np.float32(pi.black)) / np.float32(1.0 - pi.black)).astype(np.float32)
-    wb_m, cm, clip = input_to_working(meta, pi.wb)
+    style = validate_style(style if style is not None else default_style())
+    wb_m, cm, clip = input_to_working(meta, shift_white_balance(pi.wb, style["warmth"]))
     # カメラの色空間の入力では、飽和したチャンネルを復元し、飽和に近い画素を白に寄せる
     x = reconstruct_highlights(x, wb_m) if np.isfinite(clip) else apply_matrix(x, wb_m)
-    ev = params.camera_profile.exposure_offset_ev + pi.exposure_ev
-    m = np.asarray(params.camera_profile.matrix, dtype=np.float64) @ cm * 2.0**ev
+    ev = profile.exposure_offset_ev + pi.exposure_ev + style["exposure"]
+    m = np.asarray(profile.matrix, dtype=np.float64) @ cm * 2.0**ev
     return apply_matrix(x, m)
 
 
-def render_display(scene: Img, style: dict[str, float], tone_mode: ToneMode = TONE_MODE) -> Img:
-    """スタイル: トーンカーブ → 彩度 → 色相シフト → 色味。表示の linear 値（Rec.2020）を返す。"""
+def total_sliders(per_image: PerImageParams, style: dict[str, float]) -> npt.NDArray[np.float32]:
+    """自動調整モデルのスライダーにスタイルの値を足し、物理的な限界で切り詰める。"""
+    out = []
+    for v, name in zip(per_image.sliders, SLIDER_PARAMS, strict=True):
+        p = STYLE_PARAM_BY_NAME[name]
+        out.append(min(max(v + style[name], p.hard_min), p.hard_max))
+    return np.asarray(out, dtype=np.float32)
+
+
+def render_display(
+    scene: Img,
+    look: LookParams,
+    per_image: PerImageParams,
+    style: dict[str, float],
+    long_edge: int | None = None,
+) -> Img:
+    """ベースルック（スライダーを含む）→ 色相シフト → 明瞭度。表示の linear 値（Rec.2020）を返す。
+
+    long_edge: 明瞭度の半径の基準にする画像の長辺（切り出した画像を描くときに元の長辺を渡す）。
+    """
+    from x3fdev.baselook.model import render_image
+
     s = validate_style(style)
-    disp = apply_tone(
-        scene, tone_mode, s["contrast"], s["pivot"], s["highlight_rolloff"], s["shadow_lift"]
-    )
-    return apply_style_color(
-        disp,
-        s["saturation"],
-        {k: s[k] for k in HUE_PARAMS},
-        s["shadow_tint"],
-        s["highlight_tint"],
-    )
+    disp = render_image(look, scene, total_sliders(per_image, s))
+    if any(s[k] != 0.0 for k in HUE_PARAMS):
+        disp = apply_style_color(disp, 1.0, {k: s[k] for k in HUE_PARAMS}, 0.0, 0.0)
+    if s["clarity"] != 0.0:
+        disp = apply_clarity(disp, s["clarity"], long_edge or max(scene.shape[:2]))
+    return disp
 
 
-def run(
-    data: Img, meta: DecodeMeta, params: DevelopParams, tone_mode: ToneMode = TONE_MODE
-) -> npt.NDArray[np.uint8]:
+def shift_white_balance(wb: WhiteBalance | None, warmth_mired: float) -> WhiteBalance | None:
+    """WB の色温度を mired でずらす（正で暖色寄り＝色温度を上げる）。"""
+    if wb is None or warmth_mired == 0.0:
+        return wb
+    return WhiteBalance(temp=1e6 / (1e6 / wb.temp - warmth_mired), tint=wb.tint)
+
+
+def run(data: Img, meta: DecodeMeta, params: DevelopParams) -> npt.NDArray[np.uint8]:
     """パイプライン全体。8bit の sRGB 画像を返す。"""
     if params.camera_profile.lut is not None:
         raise NotImplementedError("カメラプロファイルの LUT は未実装です")
-    scene = scene_linear(data, meta, params)
-    disp = render_display(scene, params.style, tone_mode)
+    scene = scene_linear(data, meta, params.camera_profile, params.per_image, params.style)
+    disp = render_display(scene, params.base_look, params.per_image, params.style)
     return to_srgb8(disp, params.output.sharpen)

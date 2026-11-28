@@ -208,6 +208,125 @@ def calibrate(
     typer.echo(f"書き出しました: {path}")
 
 
+@app.command("base-look")
+def base_look(
+    calib: Annotated[
+        Path, typer.Option("--calib", help="X3F と標準基準画像（SPP のスタンダード）の組")
+    ],
+    refs: Annotated[Path, typer.Option("--refs", help="X3F と SPP オート出力の組（学習用）")],
+    eval_dir: Annotated[
+        Path | None,
+        typer.Option("--eval", help="X3F と SPP オート出力の組（評価だけに使う。holdout/）"),
+    ] = None,
+    camera_key: Annotated[str | None, typer.Option("--camera", help="機種を上書きする")] = None,
+    lut_smooth: Annotated[float, typer.Option("--lut-smooth", help="LUT の滑らかさの重み")] = 10.0,
+    iters: Annotated[int, typer.Option("--iters", min=100)] = 2000,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="結果を表示するだけでプロファイルを書かない")
+    ] = False,
+) -> None:
+    """ベースルックと自動調整モデルを学習する（design.md 7 章）。"""
+    import hashlib
+
+    from x3fdev.baselook import fit as bf
+    from x3fdev.baselook.train import profile_docs, train
+    from x3fdev.cache import Cache
+    from x3fdev.calibrate import Pair, find_pairs, write_profile
+    from x3fdev.decode import X3F_EXTRACT_OPTIONS
+    from x3fdev.profiles import (
+        autoadjust_path,
+        camera_profile_path,
+        load_camera_profile,
+        look_path,
+    )
+
+    root = _root()
+    groups: dict[str, list[Pair]] = {}
+    for name, d in (("calib", calib), ("refs", refs), ("eval", eval_dir)):
+        if d is None:
+            groups[name] = []
+            continue
+        if not d.is_dir():
+            raise _fail(f"ディレクトリがありません: {d}")
+        groups[name] = find_pairs(d)
+    if not groups["calib"] or not groups["refs"]:
+        raise _fail("--calib と --refs には、X3F と TIFF の組が必要です")
+    try:
+        all_pairs = groups["calib"] + groups["refs"] + groups["eval"]
+        models = {
+            camera.detect(camera.read_metadata(p.x3f), override=camera_key).model for p in all_pairs
+        }
+        if len(models) != 1:
+            raise _fail(f"複数の機種が混ざっています: {sorted(m.key for m in models)}")
+        model = models.pop()
+        profile, has_profile = load_camera_profile(root, model)
+        if not has_profile:
+            raise _fail(
+                f"{model.key} のカメラプロファイルがありません。先に calibrate を実行してください"
+            )
+        cache_ = Cache(root, X3fExtract.locate(root))
+        cfg = bf.FitConfig(iters=iters, lut_smooth=lut_smooth, shared_auto_sliders=True)
+        report_dir = tmp_dir(root) / "reports" / "base-look" / model.key
+        result = train(
+            cache_, model, profile, groups["calib"], groups["refs"], groups["eval"], cfg, report_dir
+        )
+    except (camera.UnknownCameraError, ValueError, ExternalCommandError, RuntimeError) as e:
+        raise _fail(str(e)) from e
+
+    m = result.metrics
+    typer.echo(
+        f"機種: {model.key}（calib {len(groups['calib'])} 組、オート {len(groups['refs'])} 組、"
+        f"評価 {len(groups['eval'])} 組）"
+    )
+    typer.echo("ΔE2000（平均 / 95 パーセンタイル）")
+    typer.echo(f"  学習（calib）: {m['train_calib']['mean']:.2f} / {m['train_calib']['p95']:.2f}")
+    typer.echo(f"  学習（オート）: {m['train_auto']['mean']:.2f} / {m['train_auto']['p95']:.2f}")
+    labels = {
+        "all": "写真ごとの調整値をすべて合わせた場合（合格基準 (1)）",
+        "shared": "スライダーは共通の値、露出と WB は合わせた場合",
+        "predicted": "自動調整モデルの予測（現像と同じ出力）",
+    }
+    for k, label in labels.items():
+        if "eval" in m:
+            v = m["eval"][k]
+            typer.echo(f"  評価: {label}: {v['mean']:.2f} / {v['p95']:.2f}")
+    for r in result.per_eval:
+        typer.echo(
+            f"    {r['name']:<16} 合わせた {r['all']['mean']:5.2f}  共通 {r['shared']['mean']:5.2f}"
+            f"  予測 {r['predicted']['mean']:5.2f}"
+            f"  露出 予測 {r['exposure_ev']['predicted']:+.2f} / 合わせた "
+            f"{r['exposure_ev']['matched']:+.2f}"
+        )
+    typer.echo("自動調整モデル（leave-one-out の誤差。予測 / 平均だけ）:")
+    for k, t in result.autoadjust.targets.items():
+        feats = ", ".join(t.features) or "なし（平均を返す）"
+        typer.echo(f"  {k:<12} {t.loo_rmse:.3f} / {t.baseline_rmse:.3f}  特徴量: {feats}")
+    typer.echo(
+        "オート出力のスライダー（contrast, shadow, highlight, saturation）: "
+        + ", ".join(f"{v:+.3f}" for v in result.autoadjust.sliders)
+    )
+    if groups["eval"]:
+        typer.echo(f"比較画像（左: こちら、右: SPP オート出力）: {report_dir}")
+
+    cp_path = camera_profile_path(root, model)
+    cp_info = {
+        "sha256": hashlib.sha256(cp_path.read_bytes()).hexdigest(),
+        "exposure_offset_ev": profile.exposure_offset_ev,
+    }
+    decoder = {
+        "name": "x3f_extract",
+        "commit": X3fExtract.locate(root).commit,
+        "options": list(X3F_EXTRACT_OPTIONS),
+    }
+    look_doc, aa_doc = profile_docs(model, result, cfg, decoder, cp_info)
+    if dry_run:
+        typer.echo("--dry-run のため、プロファイルは書きません")
+        return
+    for path, doc in ((look_path(root, model), look_doc), (autoadjust_path(root, model), aa_doc)):
+        write_profile(path, doc)
+        typer.echo(f"書き出しました: {path}")
+
+
 @app.command()
 def develop(
     paths: Annotated[list[Path], typer.Argument(help="X3F のファイルまたはディレクトリ")],

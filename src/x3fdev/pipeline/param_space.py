@@ -1,12 +1,16 @@
-"""スタイルのパラメータ空間（style-v1）。
+"""スタイルのパラメータ空間（style-v2。M2b）。
+
+スタイルはベースルックからの差分で、0 は「ベースルックと自動調整モデルの値のまま」（SPP の
+オート出力に近い絵）を意味する（design.md 6 章「style-v2」）。
 
 パラメータの範囲と意味はここに一元化する。追加・削除や、意味・範囲の変更をしたら
 PARAM_SPACE の版を上げる（design.md 12 章）。
 
-- min / max: チューニングで探す既定の範囲。範囲の端が「明らかにやりすぎ」になるように決めた
-  （M1 でユーザーが比較画像で確認）
+- min / max: チューニングで探す既定の範囲（SPP オート出力からの差分として妥当な狭さ）
 - hard_min / hard_max: 物理的に意味のある限界。チューニングの範囲を広げても（search_bounds）
   ここは超えない。スタイルの値の検証もこの限界で行う
+- contrast・shadow・highlight・saturation は、自動調整モデルのスライダーの値に足す
+  （ベースルックの同時推定と同じ曲線。baselook/model.py の apply_sliders_display）
 """
 
 from __future__ import annotations
@@ -14,7 +18,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-PARAM_SPACE = "style-v1"
+PARAM_SPACE = "style-v2"
 
 
 @dataclass(frozen=True)
@@ -41,51 +45,53 @@ class ParamDef:
 
 STYLE_PARAMS: tuple[ParamDef, ...] = (
     ParamDef(
-        "contrast", 0.8, 1.8, 1.3, 0.5, 3.0, "指数",
-        "トーンカーブの傾き。pivot を中心に (x/pivot)^contrast で明暗を広げる。1 で変化なし",
+        "exposure", -1.0, 1.0, 0.0, -3.0, 3.0, "EV",
+        "露出。自動調整モデルの露出に足す（シーンの linear 値への倍率 2^EV）",
     ),
     ParamDef(
-        "pivot", -1.5, 1.5, 0.0, -3.0, 3.0, "EV",
-        "コントラストの中心となる明るさ。シーンの 18% グレーからの EV。"
-        "この明るさは contrast で変わらない",
+        "contrast", -0.4, 0.4, 0.0, -1.5, 0.95, "曲線の係数",
+        "中間の明るさを中心にした S 字（表示側）。正で硬く、負で柔らかく。"
+        "0.95 を超えると端で階調が反転する",
     ),
     ParamDef(
-        "highlight_rolloff", 0.0, 1.0, 0.5, 0.0, 1.0, "0〜1",
-        "ハイライトの肩の柔らかさ。0 で白の手前まで直線的（硬い）、"
-        "1 で早くから寝かせる（柔らかい）",
+        "shadow", -0.25, 0.25, 0.0, -0.5, 0.5, "曲線の係数",
+        "暗部の明るさ（表示側の山。最大は明るさ 1/4 の位置）。正で持ち上げ、負で沈める",
     ),
     ParamDef(
-        "shadow_lift", 0.0, 0.02, 0.0, 0.0, 0.05, "出力の linear 値",
-        "黒の持ち上げ。出力の最暗部の明るさ（0.01 は sRGB の約 25/255）",
+        "highlight", -0.25, 0.25, 0.0, -0.5, 0.5, "曲線の係数",
+        "明部の明るさ（表示側の山。最大は明るさ 3/4 の位置）。正で明るく、負で白の手前をまとめる",
     ),
     ParamDef(
-        "saturation", 0.6, 1.5, 1.0, 0.0, 2.5, "倍率",
-        "全体の彩度（Oklab の彩度 C への倍率）",
+        "saturation", -0.4, 0.4, 0.0, -1.5, 1.0, "倍率の自然対数",
+        "全体の彩度（Oklab の彩度 C を exp(値) 倍。0.4 で約 1.5 倍、-0.4 で約 0.67 倍）",
     ),
     ParamDef(
-        "hue_warm", -15.0, 15.0, 0.0, -45.0, 45.0, "度",
+        "hue_warm", -10.0, 10.0, 0.0, -45.0, 45.0, "度",
         "赤〜橙〜黄の色相シフト（Oklab の色相角。中心 60°）。正で黄寄り、負で赤寄り",
     ),
     ParamDef(
-        "hue_green", -15.0, 15.0, 0.0, -45.0, 45.0, "度",
+        "hue_green", -10.0, 10.0, 0.0, -45.0, 45.0, "度",
         "緑の色相シフト（中心 140°）。正でシアン寄り、負で黄寄り",
     ),
     ParamDef(
-        "hue_blue", -15.0, 15.0, 0.0, -45.0, 45.0, "度",
+        "hue_blue", -10.0, 10.0, 0.0, -45.0, 45.0, "度",
         "青〜空色の色相シフト（中心 245°）。正で紫寄り、負でシアン寄り",
     ),
     ParamDef(
-        "shadow_tint", -0.03, 0.03, 0.0, -0.08, 0.08, "Oklab の ab",
-        "シャドウの色味。正で暖色（橙）、負で寒色（青）",
+        "clarity", -0.3, 0.5, 0.0, -1.0, 1.5, "量",
+        "明瞭度（局所コントラスト）。表示側の輝度に、長辺の 1% の半径の"
+        "アンシャープマスクをかける量",
     ),
     ParamDef(
-        "highlight_tint", -0.03, 0.03, 0.0, -0.08, 0.08, "Oklab の ab",
-        "ハイライトの色味。正で暖色（橙）、負で寒色（青）",
+        "warmth", -15.0, 15.0, 0.0, -60.0, 60.0, "mired",
+        "色温度の補正。WB の色温度を mired でずらす。正で暖色寄り（WB の色温度を上げる）",
     ),
 )  # fmt: skip
 
 STYLE_PARAM_BY_NAME: dict[str, ParamDef] = {p.name: p for p in STYLE_PARAMS}
 HUE_PARAMS: tuple[str, ...] = ("hue_warm", "hue_green", "hue_blue")
+# 自動調整モデルのスライダーに足すパラメータ（baselook/model.py の SLIDERS と同じ順）
+SLIDER_PARAMS: tuple[str, ...] = ("contrast", "shadow", "highlight", "saturation")
 
 
 def default_style() -> dict[str, float]:

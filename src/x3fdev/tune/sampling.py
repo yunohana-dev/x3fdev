@@ -17,9 +17,8 @@ import numpy as np
 from x3fdev import autoparam, camera
 from x3fdev.cache import Cache
 from x3fdev.external import X3fExtract
-from x3fdev.pipeline import DevelopParams, scene_linear
+from x3fdev.pipeline import scene_linear
 from x3fdev.pipeline.color import REC2020_LUMA
-from x3fdev.pipeline.param_space import default_style
 from x3fdev.profiles import load_camera_profile
 from x3fdev.root import find_project_root
 
@@ -44,8 +43,8 @@ def _brightness(args: tuple[str, str]) -> tuple[str, str, float]:
     entry = c.get(Path(path_s), model)
     pv = entry.preview()
     profile, _ = load_camera_profile(root, model)
-    p = DevelopParams(profile, default_style(), autoparam.estimate(pv.meta))
-    y = scene_linear(pv.data, pv.meta, p) @ REC2020_LUMA
+    # 選び方の明るさは撮影時の露出のまま測る（自動調整モデルの補正をかける前の、場面の明るさ）
+    y = scene_linear(pv.data, pv.meta, profile, autoparam.estimate(pv.meta)) @ REC2020_LUMA
     return path_s, entry.sha256, float(np.median(np.log(np.maximum(y, 1e-5))))
 
 

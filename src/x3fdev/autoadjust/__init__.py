@@ -9,17 +9,27 @@ SPP の「オート」の代わりに、写真ごとの調整値を予測する�
 - モデル: 特徴量を標準化したリッジ回帰。正則化の強さは、目的ごとに leave-one-out の誤差で選ぶ
 
 純粋関数（特徴量の計算と予測）。学習データの準備やファイル I/O は呼び出し側で行う。
+モデルがない機種や、WB 適用済みの入力（外部 TIFF）では、撮影時の WB・露出 0・スライダー 0 に
+フォールバックする（design.md 6 章）。
 """
 
 from __future__ import annotations
 
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from typing import Any
 
 import numpy as np
 import numpy.typing as npt
 
+from x3fdev.decode import DecodeMeta
+from x3fdev.pipeline import (
+    CameraProfileValues,
+    PerImageParams,
+    as_shot_white_balance,
+    scene_linear,
+    white_balance_from_gain,
+)
 from x3fdev.pipeline import color as pc
 
 FORMAT = "autoadjust-v1"
@@ -144,7 +154,8 @@ class AutoAdjustModel:
 
     @staticmethod
     def from_dict(d: dict[str, Any]) -> AutoAdjustModel:
-        d = dict(d)
+        # ファイルには学習の記録（pipeline、fit など）も入っているので、モデルの項目だけを使う
+        d = {f.name: d[f.name] for f in fields(AutoAdjustModel)}
         if d.get("format") != FORMAT:
             raise ValueError(
                 f"自動調整モデルの形式が違います: {d.get('format')}（{FORMAT} を想定）"
@@ -209,4 +220,42 @@ def fit(
         targets=out,
         sliders=[float(v) for v in sliders.mean(axis=0)],
         n_train=n,
+    )
+
+
+def image_features(
+    data: npt.NDArray[np.float32],
+    meta: DecodeMeta,
+    profile: CameraProfileValues,
+    exif: dict[str, Any],
+) -> npt.NDArray[np.float64]:
+    """デコード結果（縮小画像）から特徴量を計算する（撮影時の WB・露出 0・スタイル 0 のシーン）。"""
+    wb0 = as_shot_white_balance(meta)
+    scene = scene_linear(data, meta, profile, PerImageParams(0.0, wb0))
+    return features(scene, data, wb0.temp, wb0.tint, exif)
+
+
+def per_image_params(
+    model: AutoAdjustModel | None,
+    preview: npt.NDArray[np.float32],
+    meta: DecodeMeta,
+    profile: CameraProfileValues,
+    exif: dict[str, Any],
+) -> PerImageParams:
+    """自動調整モデルで、写真ごとの調整値（露出・WB・スライダー）を決める。
+
+    preview: デコード結果の縮小画像（キャッシュのプレビュー。学習時と同じ大きさ）
+    """
+    if meta.color_space != "camera":
+        return PerImageParams(0.0, None)
+    wb0 = as_shot_white_balance(meta)
+    if model is None:
+        return PerImageParams(0.0, wb0)
+    pr = model.predict(image_features(preview, meta, profile, exif))
+    gain = targets_to_wb_gain(pr["wb_log_rg"], pr["wb_log_bg"])
+    sl = model.sliders
+    return PerImageParams(
+        exposure_ev=round(pr["exposure_ev"], 4),
+        wb=white_balance_from_gain(meta, gain),
+        sliders=(sl[0], sl[1], sl[2], sl[3]),
     )

@@ -18,20 +18,14 @@ from typing import Literal
 import numpy as np
 from PIL import Image
 
-from x3fdev import autoparam, camera
+from x3fdev import camera
 from x3fdev.cache import Cache, CacheEntry
-from x3fdev.decode import DecodeMeta
-from x3fdev.pipeline import (
-    CameraProfileValues,
-    DevelopParams,
-    PerImageParams,
-    render_display,
-    scene_linear,
-)
+from x3fdev.decode import DecodedImage, DecodeMeta
+from x3fdev.develop import resolve_params
+from x3fdev.pipeline import DevelopParams, render_display, scene_linear
 from x3fdev.pipeline.color import Img
 from x3fdev.pipeline.output import to_srgb8
 from x3fdev.pipeline.param_space import default_style
-from x3fdev.profiles import load_camera_profile
 from x3fdev.tune.model import Metrics, PreferenceModel, round_values
 from x3fdev.tune.session import LEARNABLE, Choice, Comparison, Session, consistency, now_iso
 
@@ -55,14 +49,16 @@ class EngineImage:
     sha256: str
     name: str
     entry: CacheEntry
+    preview: DecodedImage
     meta: DecodeMeta
-    profile: CameraProfileValues
-    per_image: PerImageParams
-    scene: Img  # 縮小画像のシーンの linear 値
-    crop_scene: Img | None = None  # 等倍表示用（中央を切り出したもの。必要になったら作る）
+    base: DevelopParams  # スタイル 0 の現像パラメータ（自動調整モデルの値を含む）
+    crop: Img | None = None  # 等倍表示用のデコード結果（中央を切り出したもの。必要になったら作る）
+    full_long_edge: int = 0  # 元の画像の長辺（等倍表示で明瞭度の半径の基準にする）
 
-    def params(self, style: dict[str, float]) -> DevelopParams:
-        return DevelopParams(self.profile, style, self.per_image)
+    def display(self, style: dict[str, float], data: Img, long_edge: int) -> Img:
+        b = self.base
+        scene = scene_linear(data, self.meta, b.camera_profile, b.per_image, style)
+        return render_display(scene, b.base_look, b.per_image, style, long_edge)
 
 
 @dataclass
@@ -119,21 +115,20 @@ class TuningEngine:
         if entry.sha256 != si.sha256:
             raise ValueError(f"ファイルの内容がセッション作成時と違います: {si.file}")
         pv = entry.preview()
-        profile, _ = load_camera_profile(self.root, model)
-        per_image = autoparam.estimate(pv.meta)
-        scene = scene_linear(pv.data, pv.meta, DevelopParams(profile, default_style(), per_image))
-        return EngineImage(si.sha256, Path(si.file).name, entry, pv.meta, profile, per_image, scene)
+        exif = camera.read_metadata(Path(si.file))
+        base = resolve_params(self.root, entry, model, exif, default_style(), warn=False)
+        return EngineImage(si.sha256, Path(si.file).name, entry, pv, entry.meta(), base)
 
-    def _crop_scene(self, img: EngineImage) -> Img:
-        if img.crop_scene is None:
+    def _crop(self, img: EngineImage) -> Img:
+        if img.crop is None:
             full = img.entry.full()
             h, w = full.data.shape[:2]
-            ph, pw = img.scene.shape[:2]
+            ph, pw = img.preview.data.shape[:2]
             ph, pw = min(ph, h), min(pw, w)
             y0, x0 = (h - ph) // 2, (w - pw) // 2
-            crop = np.ascontiguousarray(full.data[y0 : y0 + ph, x0 : x0 + pw])
-            img.crop_scene = scene_linear(crop, img.meta, img.params(default_style()))
-        return img.crop_scene
+            img.crop = np.ascontiguousarray(full.data[y0 : y0 + ph, x0 : x0 + pw])
+            img.full_long_edge = max(h, w)
+        return img.crop
 
     def render(self, pair: Pair, side: str, view: View) -> bytes:
         key = (side, view)
@@ -142,9 +137,11 @@ class TuningEngine:
         img = self.images[pair.image]
         style = pair.left if side == "left" else pair.right
         if view == "fit":
-            data = _jpeg(to_srgb8(render_display(img.scene, style), "none"))
+            pv = img.preview.data
+            data = _jpeg(to_srgb8(img.display(style, pv, max(pv.shape[:2])), "none"))
         else:
-            data = _jpeg(to_srgb8(render_display(self._crop_scene(img), style), "default"))
+            crop = self._crop(img)
+            data = _jpeg(to_srgb8(img.display(style, crop, img.full_long_edge), "default"))
         pair.renders[key] = data
         return data
 

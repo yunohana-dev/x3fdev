@@ -6,17 +6,18 @@ import logging
 from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import numpy.typing as npt
 from PIL import Image, ImageCms
 
-from x3fdev import autoparam, camera
-from x3fdev.cache import Cache
+from x3fdev import autoadjust, camera
+from x3fdev.cache import Cache, CacheEntry
 from x3fdev.external import exiftool_path, run
 from x3fdev.pipeline import DevelopParams, OutputParams
 from x3fdev.pipeline import run as run_pipeline
-from x3fdev.profiles import load_camera_profile, load_style
+from x3fdev.profiles import load_autoadjust, load_base_look, load_camera_profile, load_style
 
 log = logging.getLogger(__name__)
 
@@ -78,6 +79,34 @@ def list_inputs(paths: list[Path], recursive: bool) -> list[Path]:
     return files
 
 
+def resolve_params(
+    root: Path,
+    entry: CacheEntry,
+    model: camera.CameraModel,
+    exif: dict[str, Any],
+    style: dict[str, float],
+    warn: bool = True,
+) -> DevelopParams:
+    """プロファイルと自動調整モデルから、現像パラメータ一式を決める。"""
+    profile, has_profile = load_camera_profile(root, model)
+    if not has_profile and warn:
+        log.warning(
+            "%s のカメラプロファイルがありません。色補正なし、露出のオフセットは暫定値 %+.2f EV で"
+            "現像します",
+            model.key,
+            profile.exposure_offset_ev,
+        )
+    look = load_base_look(root, model)
+    aa = load_autoadjust(root, model)
+    if aa is None and warn:
+        log.warning(
+            "%s の自動調整モデルがありません。撮影時の WB、露出補正 0 で現像します", model.key
+        )
+    pv = entry.preview()
+    per_image = autoadjust.per_image_params(aa, pv.data, pv.meta, profile, exif)
+    return DevelopParams(camera_profile=profile, base_look=look, style=style, per_image=per_image)
+
+
 @dataclass(frozen=True)
 class DevelopResult:
     source: Path
@@ -99,26 +128,18 @@ def develop_file(
     overwrite: bool = False,
 ) -> DevelopResult:
     out = out_dir / f"{src.stem}.jpg"
-    det = camera.detect(camera.read_metadata(src), override=camera_override)
+    exif = camera.read_metadata(src)
+    det = camera.detect(exif, override=camera_override)
     if out.exists() and not overwrite:
         log.info("出力が既にあるのでスキップします（--overwrite で上書き）: %s", out)
         return DevelopResult(src, out, None, "", det.model.key, skipped=True)
 
-    profile, has_profile = load_camera_profile(root, det.model)
-    if not has_profile:
-        log.warning(
-            "%s のカメラプロファイルがありません。色補正なし、露出のオフセットは暫定値 %+.2f EV で"
-            "現像します",
-            det.model.key,
-            profile.exposure_offset_ev,
-        )
     style, has_style = load_style(root, style_name)
     if not has_style:
         log.warning("スタイル %r がありません。既定値で現像します", style_name)
 
     entry = cache_.get(src, det.model)
-    per_image = autoparam.estimate(entry.meta())
-    params = DevelopParams(camera_profile=profile, style=style, per_image=per_image)
+    params = resolve_params(root, entry, det.model, exif, style)
     if output is not None:
         params = replace(params, output=output)
 

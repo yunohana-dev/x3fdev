@@ -4,7 +4,7 @@
 2. 基準の TIFF を linear に戻し、作業色空間（linear Rec.2020）にする
 3. 向きをそろえ、位置合わせを行う
 4. 白飛び・黒つぶれ・エッジ付近を除いた画素で、色補正行列をフィットする（fit.py）
-5. 露出のオフセット（既定のスタイルで SPP と同じ明るさになる露出補正の中央値）を求める
+5. 露出のオフセット（基準のトーンカーブで SPP と同じ明るさになる露出補正の中央値）を求める
 """
 
 from __future__ import annotations
@@ -27,13 +27,11 @@ from x3fdev.decode import X3F_EXTRACT_OPTIONS, srgb_to_linear
 from x3fdev.pipeline import (
     PIPELINE_VERSION,
     CameraProfileValues,
-    DevelopParams,
     PerImageParams,
-    render_display,
     scene_linear,
 )
 from x3fdev.pipeline import color as pc
-from x3fdev.pipeline.param_space import default_style
+from x3fdev.pipeline.tone import apply_tone
 
 log = logging.getLogger(__name__)
 
@@ -92,12 +90,8 @@ def prepare_pair(cache: Cache, pair: Pair, model: camera.CameraModel) -> Prepare
     entry = cache.get(pair.x3f, model)
     pv = entry.preview()
     per_image = autoparam.estimate(pv.meta)
-    base = DevelopParams(
-        CameraProfileValues(CameraProfileValues.identity().matrix, exposure_offset_ev=0.0),
-        default_style(),
-        per_image,
-    )
-    scene = scene_linear(pv.data, pv.meta, base)
+    identity = CameraProfileValues(CameraProfileValues.identity().matrix, exposure_offset_ev=0.0)
+    scene = scene_linear(pv.data, pv.meta, identity, per_image)
     h, w = scene.shape[:2]
 
     tif = tifffile.imread(pair.tiff)
@@ -147,15 +141,24 @@ def to_samples(p: PreparedPair, rng: np.random.Generator) -> Samples:
     return Samples(ours=p.scene.reshape(-1, 3)[idx], ref=p.ref_lin.reshape(-1, 3)[idx])
 
 
+def reference_display(scene: np.ndarray) -> np.ndarray:
+    """露出のオフセットを測るための基準のトーンカーブ（style-v1 の既定値と同じ。M1 で SPP の
+    スタンダードに近いとした形）。
+
+    pipeline-v2 では明るさの最終的な形はベースルックが受け持つ。露出のオフセットは
+    「標準基準画像と同じ明るさの基準」をそろえる値で、ベースルックはこのオフセットを前提に学習する。
+    """
+    return apply_tone(scene, "hybrid", 1.3, 0.0, 0.5, 0.0)
+
+
 def exposure_to_match(p: PreparedPair, matrix: F64) -> float:
-    """既定のスタイルで、表示の輝度の中央値（対数）が基準画像と一致する露出補正。"""
+    """基準のトーンカーブで、表示の輝度の中央値（対数）が基準画像と一致する露出補正。"""
     sy = pc.REC2020_LUMA
     target = float(np.median(np.log(np.maximum(p.ref_lin @ sy, 1e-5))))
     x = pc.apply_matrix(p.scene, matrix)
-    style = default_style()
 
     def med(ev: float) -> float:
-        d = render_display((x * np.float32(2.0**ev)).astype(np.float32), style)
+        d = reference_display((x * np.float32(2.0**ev)).astype(np.float32))
         return float(np.median(np.log(np.maximum(np.clip(d, 0, 1) @ sy, 1e-5))))
 
     lo, hi = -5.0, 6.0
