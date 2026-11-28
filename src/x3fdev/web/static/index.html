@@ -30,6 +30,13 @@
     background: rgba(43,43,43,.85); font-size: 18px; }
   #msg.show { display: flex; }
   #converged { color: #9fd49f; }
+  .warn { color: #e0b070; }
+  #rest { padding: 4px 16px; color: #e0b070; display: none; }
+  #rest.show { display: block; }
+  body.ab main { grid-template-columns: 1fr; }
+  body.ab #pane-right { display: none; }
+  #ablabel { position: absolute; top: 6px; right: 10px; font-size: 20px; color: var(--fg); display: none; }
+  body.ab #ablabel { display: block; }
 </style>
 </head>
 <body>
@@ -42,15 +49,21 @@
   <span class="stat">不確かさ <b id="std">-</b></span>
   <span class="stat" title="直近の比較で、少し前の最良点が今の最良点からどれだけ劣るか（小さいほど落ち着いている）">最良点の変化 <b id="gap">-</b></span>
   <span class="stat" id="converged" hidden>目安に達しました（<kbd>Q</kbd> で終了できます）</span>
-  <span class="stat">表示 <b id="view">全体</b></span>
+  <span class="stat" title="候補 2 枚の見た目の差（縮小画像での ΔE2000 の平均）と、この組に求めた下限">知覚差 <b id="pdiff">-</b></span>
+  <span class="stat">左右の回答 <b id="position">-</b></span>
+  <span class="stat">表示 <b id="view">全体</b>・<b id="mode">並べる</b></span>
 </header>
+<div id="rest">直近の一貫性の検査で一致が少なくなっています。少し休憩してから続けることをおすすめします（差の大きい組を出すようにしています）</div>
 <main>
-  <div class="pane" id="pane-left"><span class="label">左</span><img id="img-left" alt=""></div>
+  <div class="pane" id="pane-left"><span class="label" id="label-left">左</span><span id="ablabel">A</span><img id="img-left" alt=""></div>
   <div class="pane" id="pane-right"><span class="label">右</span><img id="img-right" alt=""></div>
 </main>
 <footer>
-  <span><kbd>←</kbd>/<kbd>→</kbd> 好ましい方</span>
+  <span><kbd>←</kbd>/<kbd>→</kbd> 好ましい方（A/B 表示では ← が A、→ が B）</span>
+  <span><kbd>↑</kbd> どちらも良くない</span>
   <span><kbd>↓</kbd> 同等</span>
+  <span><kbd>A</kbd> 並べる / A/B 切り替え表示</span>
+  <span><kbd>Space</kbd> A/B の切り替え</span>
   <span><kbd>S</kbd> スキップ</span>
   <span><kbd>Z</kbd> 等倍（中央）の切り替え</span>
   <span><kbd>Q</kbd> 終了</span>
@@ -59,6 +72,8 @@
 <script>
 "use strict";
 let pairId = null, view = "fit", busy = false, shownAt = 0;
+let mode = "side", abShow = "left";  // 表示の方式（並べる / A/B の切り替え）と、A/B 表示で見ている側
+const urls = { left: null, right: null };
 const $ = (id) => document.getElementById(id);
 
 function message(text) {
@@ -79,6 +94,26 @@ function updateStats(s) {
   $("gap").textContent = cv.gap === null ? "-" : `${cv.gap}（目安 ${cv.threshold} 未満、${cv.min_comparisons} 回以上）`;
   $("converged").hidden = !cv.reached;
   $("view").textContent = view === "fit" ? "全体" : "等倍（中央）";
+  $("pdiff").textContent = s.perceptual_diff === null ? "-" : `${s.perceptual_diff.toFixed(2)}（下限 ${s.floor}）`;
+  const p = s.position, n = p.left + p.right;
+  $("position").textContent = n ? `左 ${p.left} / 右 ${p.right}` : "-";
+  $("position").classList.toggle("warn", p.warning);
+  $("position").title = p.warning ? "片側に偏っています。A キーで A/B 切り替え表示を試してください" : "";
+  $("rest").classList.toggle("show", s.rest);
+}
+
+function showMode() {
+  document.body.classList.toggle("ab", mode === "ab");
+  $("mode").textContent = mode === "ab" ? "A/B 切り替え" : "並べる";
+  const img = $("img-left");
+  if (mode === "ab") {
+    img.src = urls[abShow];
+    $("ablabel").textContent = abShow === "left" ? "A" : "B";
+    $("label-left").textContent = "";
+  } else {
+    img.src = urls.left;
+    $("label-left").textContent = "左";
+  }
 }
 
 async function fetchBlob(url) {
@@ -92,11 +127,12 @@ async function loadImages() {
   const [l, r] = await Promise.all(["left", "right"].map(
     (side) => fetchBlob(`/api/img/${pairId}/${side}?view=${view}`)));
   for (const [side, url] of [["left", l], ["right", r]]) {
-    const img = $(`img-${side}`);
-    if (img.src) URL.revokeObjectURL(img.src);
-    img.src = url;
+    if (urls[side]) URL.revokeObjectURL(urls[side]);
+    urls[side] = url;
+    $(`img-${side}`).src = url;
     $(`pane-${side}`).classList.toggle("crop", view === "crop");
   }
+  showMode();
 }
 
 async function waitReady() {
@@ -115,6 +151,7 @@ async function next() {
     const s = await waitReady();
     pairId = s.pair_id;
     view = "fit";
+    abShow = "left";
     await loadImages();
     updateStats(s);
     message("");
@@ -126,13 +163,13 @@ async function answer(choice) {
   if (busy || !pairId) return;
   busy = true;
   const rt = Math.round(performance.now() - shownAt);
-  if (choice === "left" || choice === "right") {
+  if ((choice === "left" || choice === "right") && mode === "side") {
     $(`pane-${choice}`).classList.add("flash");
     setTimeout(() => $(`pane-${choice}`).classList.remove("flash"), 150);
   }
   try {
     const r = await fetch("/api/answer", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pair_id: pairId, choice, rt_ms: rt }) });
+      body: JSON.stringify({ pair_id: pairId, choice, rt_ms: rt, display: mode }) });
     if (!r.ok) { message(`記録に失敗しました: ${await r.text()}`); return; }
   } finally { busy = false; }
   await next();
@@ -162,6 +199,9 @@ document.addEventListener("keydown", (e) => {
   if (k === "ArrowLeft") answer("left");
   else if (k === "ArrowRight") answer("right");
   else if (k === "ArrowDown") answer("equal");
+  else if (k === "ArrowUp") answer("neither");
+  else if (k === "a" || k === "A") { mode = mode === "side" ? "ab" : "side"; abShow = "left"; showMode(); }
+  else if (k === " " && mode === "ab") { abShow = abShow === "left" ? "right" : "left"; showMode(); }
   else if (k === "s" || k === "S") answer("skip");
   else if (k === "z" || k === "Z") toggleView();
   else if (k === "q" || k === "Q") quit();

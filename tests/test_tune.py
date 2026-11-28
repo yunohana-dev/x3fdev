@@ -82,8 +82,9 @@ def test_model_learns_preference_direction() -> None:
     m = PreferenceModel(pairs, b)
     best = m.best()
     assert best["contrast"] > 0.25  # 範囲 -0.4〜0.4 の上側
-    first, second = m.propose()
-    for v in (first, second):
+    first, others = m.propose(5)
+    assert len(others) == 5
+    for v in (first, *others):
         for n in NAMES:
             assert b[n][0] <= v[n] <= b[n][1]
     assert m.metrics().n_comparisons == 30
@@ -92,9 +93,9 @@ def test_model_learns_preference_direction() -> None:
 def test_model_without_data_proposes_default_vs_other() -> None:
     b = search_bounds(1.0)
     m = PreferenceModel([], b)
-    first, second = m.propose()
+    first, others = m.propose(3)
     assert first == pytest.approx(default_style())
-    assert second != first
+    assert len(others) == 3 and others[0] != first
 
 
 def test_farthest_points_spread() -> None:
@@ -102,3 +103,124 @@ def test_farthest_points_spread() -> None:
     chosen = farthest_points(pts, 3)
     assert len(chosen) == 3
     assert 1 not in chosen or 0 not in chosen  # ほぼ同じ 2 点を両方は選ばない
+
+
+# --- M3b ---------------------------------------------------------------------
+
+
+def test_v1_log_line_reads_kind_from_consistency_check() -> None:
+    base = default_style()
+    d = {"ts": "t", "pair_id": "a", "image": "sha256:x", "left": base, "right": base,
+         "choice": "left", "rt_ms": 1, "consistency_check": True, "repeat_of": "z"}  # fmt: skip
+    c = Comparison.from_dict(d)
+    assert c.kind == "consistency" and c.perceptual_diff is None
+    assert Comparison.from_dict(d | {"consistency_check": False}).kind == "normal"
+
+
+def test_anchor_comparison_is_not_learned_and_counts_wins() -> None:
+    from x3fdev.tune.policy import anchor_trend
+
+    base = default_style()
+
+    def anc(choice: str, anchor_left: bool) -> Comparison:
+        return Comparison(
+            "t", "p", "sha256:x", None if anchor_left else base, base if anchor_left else None,
+            choice, 1, kind="anchor", anchor="spp_auto",  # type: ignore[arg-type]
+        )  # fmt: skip
+
+    comps = [anc("right", True), anc("right", False), anc("left", True), anc("neither", True)]
+    assert all(c.winner_loser() is None for c in comps)
+    t = anchor_trend(comps)
+    assert (t.n, t.wins) == (3, 1)  # 候補が勝ったのは 1 回目（アンカーが左で右を選んだ）だけ
+
+
+def test_anchor_trend_warns_when_falling() -> None:
+    from x3fdev.tune.policy import anchor_trend
+
+    base = default_style()
+    comps = [
+        Comparison(
+            "t",
+            f"p{i}",
+            "sha256:x",
+            None,
+            base,
+            "right" if i < 4 else "left",
+            1,
+            kind="anchor",
+            anchor="spp_auto",
+        )  # fmt: skip
+        for i in range(8)
+    ]
+    t = anchor_trend(comps)
+    assert t.first_half == 1.0 and t.second_half == 0.0 and t.warning
+
+
+def test_perceptual_floor_schedule_and_boost() -> None:
+    from x3fdev.tune.policy import FLOOR_END, FLOOR_START, perceptual_floor
+
+    assert perceptual_floor(0, [], False) == pytest.approx(FLOOR_START)
+    assert perceptual_floor(10_000, [], False) == pytest.approx(FLOOR_END)
+    mid = perceptual_floor(50, [], False)
+    assert FLOOR_END < mid < FLOOR_START
+    assert perceptual_floor(50, [_comp("n", "neither", 0, 0.1)], False) == pytest.approx(mid * 1.5)
+    assert perceptual_floor(50, [], True) == pytest.approx(mid * 1.5)
+    # 「どちらも良くない」から十分に回数がたてば戻る
+    recent = [_comp("n", "neither", 0, 0.1)] + [_comp(f"x{i}", "left", 0, 0.1) for i in range(4)]
+    assert perceptual_floor(50, recent, False) == pytest.approx(mid)
+
+
+def test_monitor_alarm_on_recent_disagreement() -> None:
+    from x3fdev.tune.policy import monitor_alarm
+
+    comps = [_comp(f"o{i}", "left", 0.0, 0.3) for i in range(5)]
+    # 再提示は左右を入れ替えるので、同じ方を選ぶなら right
+    agree = [_comp(f"r{i}", "right", 0.3, 0.0, consistency_check=True, repeat_of=f"o{i}")
+             for i in range(2)]  # fmt: skip
+    disagree = [_comp(f"r{i}", "left", 0.3, 0.0, consistency_check=True, repeat_of=f"o{i}")
+                for i in range(2, 5)]  # fmt: skip
+    assert monitor_alarm(comps + agree + disagree)
+    assert not monitor_alarm(comps + agree)
+
+
+def test_position_bias_warning() -> None:
+    from x3fdev.tune.policy import position_bias
+
+    comps = [_comp(f"p{i}", "left" if i < 25 else "right", 0, 0.1) for i in range(32)]
+    b = position_bias(comps)
+    assert (b.left, b.right, b.warning) == (25, 7, True)
+    assert not position_bias(comps[:10]).warning
+
+
+def test_range_edges_distinguish_physical_limit() -> None:
+    from x3fdev.tune.policy import range_edges
+
+    b = search_bounds(1.0)
+    v = default_style() | {"contrast": 0.4, "exposure": -0.99}
+    e = {x.name: x for x in range_edges(v, b)}
+    assert set(e) == {"contrast", "exposure"}
+    assert e["contrast"].side == "max" and not e["contrast"].physical
+    wide = search_bounds(10.0)  # contrast の上端が物理的な限界 0.95 で止まる
+    e2 = {x.name: x for x in range_edges(default_style() | {"contrast": 0.95}, wide)}
+    assert e2["contrast"].physical
+
+
+def test_session_records_format_and_image_extras(tmp_path: Path) -> None:
+    img = SessionImage("abc", "/x/a.X3F", "dp2", "/x/a.tif", "def",
+                       {"sha256": None, "exposure_ev": 0.3})  # fmt: skip
+    s = create_session(tmp_path, "default", "style-v2", "pipeline-v3", 1.0, search_bounds(1.0),
+                       [img])  # fmt: skip
+    s.append(_comp("p1", "neither", 0.1, 0.2, perceptual_diff=2.5, display="ab"))
+    r = load_session(tmp_path, s.info.id)
+    assert r.info.log_format == "comparisons-v2"
+    assert r.info.images[0] == img
+    c = r.comparisons[0]
+    assert (c.choice, c.perceptual_diff, c.display, c.kind) == ("neither", 2.5, "ab", "normal")
+
+
+def test_exposure_shift_without_records_is_zero(tmp_path: Path) -> None:
+    from x3fdev.tune import exposure_shift
+
+    s = create_session(tmp_path, "default", "style-v2", "pipeline-v3", 1.0, search_bounds(1.0),
+                       [SessionImage("abc", "/x/a.X3F", "dp2")])  # fmt: skip
+    assert exposure_shift(tmp_path, s) == 0.0

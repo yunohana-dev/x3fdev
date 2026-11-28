@@ -55,10 +55,10 @@ def find_pairs(refs: Path) -> list[Pair]:
     return pairs
 
 
-def _orient_like(ref: np.ndarray, shape: tuple[int, ...], ours_y: F32) -> np.ndarray:
-    """基準画像の向きをこちらにそろえる（SPP は縦位置の写真を回転して書き出す）。"""
+def orientation(ref: np.ndarray, shape: tuple[int, ...], ours_y: F32) -> int:
+    """基準画像をこちらの向きにそろえる np.rot90 の回数（SPP は縦位置の写真を回転して書き出す）。"""
     if ref.shape[:2] == shape[:2]:
-        return ref
+        return 0
     best, best_score = None, -np.inf
     for k in (1, 3):
         r = np.rot90(ref, k)
@@ -67,7 +67,7 @@ def _orient_like(ref: np.ndarray, shape: tuple[int, ...], ours_y: F32) -> np.nda
         ry = r @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
         score = float(np.corrcoef(np.log1p(ry.ravel() * 50), np.log1p(ours_y.ravel() * 50))[0, 1])
         if score > best_score:
-            best, best_score = r, score
+            best, best_score = k, score
     if best is None:
         raise ValueError(f"基準画像のサイズが合いません: {ref.shape} と {shape}")
     return best
@@ -83,7 +83,8 @@ class PreparedPair:
     ref_lin: F32  # 基準画像の linear 値（作業色空間）
     ref_encoded: F32  # 基準画像の sRGB の値（0〜1）
     per_image: PerImageParams
-    shift: tuple[float, float]
+    shift: tuple[float, float]  # 縮小画像での位置のずれ（基準画像をこちらに合わせるときに引く量）
+    rotation: int = 0  # 基準画像に np.rot90 をかけた回数
 
 
 def prepare_pair(cache: Cache, pair: Pair, model: camera.CameraModel) -> PreparedPair:
@@ -100,7 +101,8 @@ def prepare_pair(cache: Cache, pair: Pair, model: camera.CameraModel) -> Prepare
     enc_full = tif[:, :, :3].astype(np.float32) / 65535.0
     ours_y = scene @ pc.REC2020_LUMA
     enc_small = make_preview(enc_full, max(h, w))
-    enc_small = _orient_like(enc_small, scene.shape, ours_y)
+    rot = orientation(enc_small, scene.shape, ours_y)
+    enc_small = np.ascontiguousarray(np.rot90(enc_small, rot))
     if enc_small.shape[:2] != (h, w):
         enc_small = cv2.resize(enc_small, (w, h), interpolation=cv2.INTER_AREA)
     enc_small = np.asarray(enc_small, dtype=np.float32)
@@ -128,6 +130,7 @@ def prepare_pair(cache: Cache, pair: Pair, model: camera.CameraModel) -> Prepare
         ref_encoded=enc_small,
         per_image=per_image,
         shift=(dx, dy),
+        rotation=rot,
     )
 
 

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from x3fdev.pipeline import PIPELINE_VERSION
 from x3fdev.pipeline.param_space import (
@@ -15,18 +15,112 @@ from x3fdev.pipeline.param_space import (
     search_bounds,
     validate_style,
 )
-from x3fdev.profiles import style_path
+from x3fdev.profiles import autoadjust_path, style_path
+from x3fdev.tune import policy
 from x3fdev.tune.model import PreferenceModel, round_values, union_bounds
 from x3fdev.tune.session import (
-    LEARNABLE,
     Comparison,
     Session,
+    SessionImage,
     consistency,
     list_sessions,
     now_iso,
 )
 
+if TYPE_CHECKING:
+    from x3fdev.cache import Cache
+
 log = logging.getLogger(__name__)
+
+
+def _autoadjust_sha(root: Path, model_key: str) -> str | None:
+    from x3fdev import camera
+    from x3fdev.cache import file_sha256
+
+    p = autoadjust_path(root, camera.model_from_key(model_key))
+    return file_sha256(p) if p.is_file() else None
+
+
+def _per_image(root: Path, cache: Cache, file: Path, model_key: str) -> Any:
+    from x3fdev import camera
+    from x3fdev.develop import resolve_params
+    from x3fdev.pipeline.param_space import default_style
+
+    model = camera.model_from_key(model_key)
+    entry = cache.get(file, model)
+    exif = camera.read_metadata(file)
+    return resolve_params(root, entry, model, exif, default_style(), warn=False).per_image
+
+
+def session_image(
+    root: Path, cache: Cache, file: Path, model_key: str, sha256: str, anchor: Path | None
+) -> SessionImage:
+    """セッションに記録する画像の情報（アンカーと、自動調整モデルが出した値）。"""
+    from x3fdev.cache import file_sha256
+
+    pi = _per_image(root, cache, file, model_key)
+    aa = {
+        "sha256": _autoadjust_sha(root, model_key),
+        "exposure_ev": round(pi.exposure_ev, 4),
+        "wb": None if pi.wb is None else {"temp": pi.wb.temp, "tint": pi.wb.tint},
+        "wb_gain": [round(g, 5) for g in pi.wb_gain],
+        "sliders": [round(v, 5) for v in pi.sliders],
+    }
+    return SessionImage(
+        sha256=sha256,
+        file=str(file.resolve()),
+        model=model_key,
+        anchor_file=None if anchor is None else str(anchor.resolve()),
+        anchor_sha256=None if anchor is None else file_sha256(anchor),
+        autoadjust=aa,
+    )
+
+
+def exposure_shift(root: Path, session: Session, cache: Cache | None = None) -> float:
+    """自動調整モデルを学習し直したあとの、スタイルの露出の補正量（EV）。
+
+    評価したときの自動調整モデルの露出と、今の自動調整モデルの露出の差の、セッションの
+    画像での平均。評価ログのスタイルの露出にこの値を足すと、今の自動調整モデルの下で
+    同じ明るさになる（design.md 8 章、17 章「自動調整モデルの露出の精度」）。
+    記録がない（comparisons-v1）か、自動調整モデルが変わっていなければ 0。
+    """
+    diffs = []
+    for im in session.info.images:
+        rec = im.autoadjust
+        if rec is None:
+            continue
+        if rec.get("sha256") == _autoadjust_sha(root, im.model):
+            diffs.append(0.0)
+            continue
+        if cache is None:
+            from x3fdev.cache import Cache as _Cache
+            from x3fdev.external import X3fExtract
+
+            cache = _Cache(root, X3fExtract.locate(root))
+        new = _per_image(root, cache, Path(im.file), im.model).exposure_ev
+        diffs.append(float(rec["exposure_ev"]) - new)
+    return sum(diffs) / len(diffs) if diffs else 0.0
+
+
+def adjusted_comparisons(root: Path, sessions: list[Session]) -> list[Comparison]:
+    """学習に使う評価ログ。自動調整モデルが変わったセッションは、スタイルの露出を補正する。"""
+    out: list[Comparison] = []
+    for s in sessions:
+        shift = exposure_shift(root, s)
+        if shift == 0.0:
+            out.extend(s.comparisons)
+            continue
+        log.info(
+            "セッション %s は自動調整モデルが変わったので、露出を %+.3f EV 補正します",
+            s.info.id,
+            shift,
+        )
+
+        def fix(v: dict[str, float] | None, d: float = shift) -> dict[str, float] | None:
+            return None if v is None else v | {"exposure": v["exposure"] + d}
+
+        out.extend(replace(c, left=fix(c.left), right=fix(c.right)) for c in s.comparisons)
+    return out
 
 
 def usable_sessions(
@@ -75,17 +169,20 @@ def bounds_for(sessions: list[Session], range_scale: float | None = None) -> dic
 @dataclass(frozen=True)
 class FitSummary:
     values: dict[str, float]
+    bounds: dict[str, tuple[float, float]]
     n_comparisons: int
     consistency_agree: int
     consistency_total: int
     posterior_std_mean: float
     sessions: list[str]
     skipped: list[tuple[str, str]]
+    anchor_n: int = 0
+    anchor_rate: float | None = None
 
 
 def fit_style(root: Path, style_name: str, only: list[str] | None = None) -> FitSummary:
     sessions, skipped = usable_sessions(root, style_name, only)
-    comps = [c for s in sessions for c in s.comparisons]
+    comps = adjusted_comparisons(root, sessions)
     pairs = learnable_pairs(comps)
     if len(pairs) < 3:
         raise ValueError(f"学習に使える比較が少なすぎます（{len(pairs)} 件）")
@@ -93,14 +190,18 @@ def fit_style(root: Path, style_name: str, only: list[str] | None = None) -> Fit
     model = PreferenceModel(pairs, bounds)
     values = validate_style(round_values(model.best()))
     agree, total = consistency(comps)
+    trend = policy.anchor_trend(comps)
     return FitSummary(
         values=values,
+        bounds=bounds,
         n_comparisons=len(pairs),
         consistency_agree=agree,
         consistency_total=total,
         posterior_std_mean=model.metrics().posterior_std_mean,
         sessions=[s.info.id for s in sessions],
         skipped=skipped,
+        anchor_n=trend.n,
+        anchor_rate=trend.rate,
     )
 
 
@@ -118,6 +219,8 @@ def write_style(root: Path, style_name: str, fs: FitSummary) -> Path:
             "consistency_rate": None if rate is None else round(rate, 3),
             "consistency_checks": fs.consistency_total,
             "posterior_std_mean": round(fs.posterior_std_mean, 4),
+            "anchor_win_rate": None if fs.anchor_rate is None else round(fs.anchor_rate, 3),
+            "anchor_comparisons": fs.anchor_n,
         },
         "updated_at": now_iso(),
     }
@@ -128,7 +231,7 @@ def write_style(root: Path, style_name: str, fs: FitSummary) -> Path:
 def progress(root: Path, style_name: str, step: int = 10) -> list[dict[str, Any]]:
     """比較の回数ごとの、事後の不確かさの推移（status 用）。"""
     sessions, _ = usable_sessions(root, style_name)
-    comps = [c for s in sessions for c in s.comparisons]
+    comps = adjusted_comparisons(root, sessions)
     pairs = learnable_pairs(comps)
     bounds = bounds_for(sessions)
     out = []
@@ -144,6 +247,7 @@ def status(root: Path, style_name: str) -> dict[str, Any]:
     rows = []
     for s in sessions:
         a, t = consistency(s.comparisons)
+        bias = policy.position_bias(s.comparisons)
         rows.append(
             {
                 "id": s.info.id,
@@ -151,14 +255,29 @@ def status(root: Path, style_name: str) -> dict[str, Any]:
                 "images": len(s.info.images),
                 "range_scale": s.info.range_scale,
                 "answered": len(s.comparisons),
-                "learnable": sum(c.choice in LEARNABLE for c in s.comparisons),
+                "learnable": sum(c.winner_loser() is not None for c in s.comparisons),
                 "consistency": {"agree": a, "total": t},
+                "log_format": s.info.log_format,
+                "neither": sum(c.choice == "neither" for c in s.comparisons),
+                "position": {"left": bias.left, "right": bias.right, "warning": bias.warning},
             }
         )
-    comps = [c for s in sessions for c in s.comparisons]
+    comps = adjusted_comparisons(root, sessions)
     a, t = consistency(comps)
+    trend = policy.anchor_trend(comps)
+    bias = policy.position_bias(comps)
+    pairs = learnable_pairs(comps)
+    edges = []
+    if len(pairs) >= 3:
+        bounds = bounds_for(sessions)
+        best = PreferenceModel(pairs, bounds).best()
+        edges = [e.__dict__ for e in policy.range_edges(best, bounds)]
     p = style_path(root, style_name)
     style = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else None
+    stale_style = None
+    if style is not None and style.get("param_space") != PARAM_SPACE:
+        stale_style = style.get("param_space")  # 古い版のスタイルは値を出さない
+        style = None
     return {
         "style_name": style_name,
         "param_space": PARAM_SPACE,
@@ -167,9 +286,20 @@ def status(root: Path, style_name: str) -> dict[str, Any]:
         "total": {
             "learnable": sum(r["learnable"] for r in rows),
             "consistency": {"agree": a, "total": t},
+            "position": {"left": bias.left, "right": bias.right, "warning": bias.warning},
         },
+        "anchor": {
+            "n": trend.n,
+            "wins": trend.wins,
+            "rate": trend.rate,
+            "first_half": trend.first_half,
+            "second_half": trend.second_half,
+            "warning": trend.warning,
+        },
+        "range_edges": edges,
         "progress": progress(root, style_name),
         "style": style,
+        "stale_style": stale_style,
     }
 
 

@@ -134,14 +134,16 @@ class PreferenceModel:
         mu, _ = self._posterior(pool)
         return from_unit(pool[int(mu.argmax())].numpy(), self.bounds)
 
-    def propose(self) -> tuple[dict[str, float], dict[str, float]]:
-        """次に比べる組（最良点、挑戦者）。"""
+    def propose(self, k: int = 1) -> tuple[dict[str, float], list[dict[str, float]]]:
+        """次に比べる組の候補: 最良点と、挑戦者の候補 k 個（獲得関数の大きい順）。
+
+        学習前は、最良点（既定値）と範囲内の一様な点 k 個。
+        """
         best = self.best()
         bu = to_unit(best, self.bounds)
         if self.model is None:
-            # 学習前は、最良点（既定値）と範囲内の一様な点を比べる
-            other = self.sobol.draw(1).to(torch.float64)[0].numpy()
-            return best, from_unit(other, self.bounds)
+            others = self.sobol.draw(k).to(torch.float64).numpy()
+            return best, [from_unit(o, self.bounds) for o in others]
         pool = self._pool(bu)
         pool = pool[(pool - torch.tensor(bu)).abs().max(dim=1).values > 0.02]
         b = torch.tensor(bu, dtype=torch.float64).expand(len(pool), -1)
@@ -149,7 +151,8 @@ class PreferenceModel:
             warnings.simplefilter("ignore")
             acq = AnalyticExpectedUtilityOfBestOption(self.model)
             v = acq(torch.stack([b, pool], dim=1))
-        return best, from_unit(pool[int(v.argmax())].numpy(), self.bounds)
+        order = torch.argsort(v, descending=True)[:k]
+        return best, [from_unit(pool[int(i)].numpy(), self.bounds) for i in order]
 
     def utility_gap(self, a: dict[str, float], b: dict[str, float]) -> float:
         """今のモデルから見た、a の効用と b の効用の差。事後平均のばらつきで割った値。
@@ -174,6 +177,17 @@ class PreferenceModel:
         mu, sd = self._posterior(self._sobol_ref())
         spread = float(mu.std())
         return Metrics(self.n, float(sd.mean()) / spread if spread > 0 else float("nan"))
+
+
+def push_away(
+    best: dict[str, float],
+    other: dict[str, float],
+    t: float,
+    bounds: dict[str, tuple[float, float]],
+) -> dict[str, float]:
+    """best から other への向きに、t 倍の距離の点（範囲内に切り詰める）。"""
+    b, o = to_unit(best, bounds), to_unit(other, bounds)
+    return from_unit(b + t * (o - b), bounds)
 
 
 def default_style_clipped(bounds: dict[str, tuple[float, float]]) -> dict[str, float]:

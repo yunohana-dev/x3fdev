@@ -407,10 +407,17 @@ def tune_run(
     from x3fdev.develop import list_inputs
     from x3fdev.pipeline import PIPELINE_VERSION
     from x3fdev.pipeline.param_space import PARAM_SPACE, search_bounds
-    from x3fdev.tune import bounds_for, usable_sessions
+    from x3fdev.tune import (
+        adjusted_comparisons,
+        bounds_for,
+        exposure_shift,
+        session_image,
+        usable_sessions,
+    )
+    from x3fdev.tune.anchor import find_anchor
     from x3fdev.tune.engine import TuningEngine
     from x3fdev.tune.sampling import select_images
-    from x3fdev.tune.session import SessionImage, create_session, load_session
+    from x3fdev.tune.session import create_session, load_session
     from x3fdev.web import serve
 
     root = _root()
@@ -431,11 +438,27 @@ def tune_run(
                     PIPELINE_VERSION,
                 )
             style = session.info.style_name
+            if exposure_shift(root, session, cache_) != 0.0:
+                log.warning(
+                    "セッション %s の後に自動調整モデルが変わっています。新しいセッションで"
+                    "続けることをおすすめします",
+                    resume,
+                )
         else:
             if not inputs:
                 raise _fail("--input か --resume を指定してください")
             files = list_inputs(inputs, recursive)
             selected = select_images(files, sample)
+            images = [
+                session_image(root, cache_, s.path, s.model, s.sha256, find_anchor(s.path))
+                for s in selected
+            ]
+            n_anchor = sum(i.anchor_file is not None for i in images)
+            if n_anchor == 0:
+                log.warning(
+                    "SPP オート出力（X3F と同じ名前の TIFF）がある写真がないので、"
+                    "アンカーとの比較は出しません"
+                )
             session = create_session(
                 root,
                 style,
@@ -443,12 +466,17 @@ def tune_run(
                 PIPELINE_VERSION,
                 range_scale,
                 search_bounds(range_scale),
-                [SessionImage(s.sha256, str(s.path.resolve()), s.model) for s in selected],
+                images,
             )
-            log.info("セッション %s を作りました（%d 枚）", session.info.id, len(selected))
+            log.info(
+                "セッション %s を作りました（%d 枚。アンカーあり %d 枚）",
+                session.info.id,
+                len(selected),
+                n_anchor,
+            )
         others, _ = usable_sessions(root, style)
         others = [s for s in others if s.info.id != session.info.id]
-        prior = [c for s in others for c in s.comparisons]
+        prior = adjusted_comparisons(root, others)
         bounds = bounds_for([*others, session])
         engine = TuningEngine(root, cache_, session, bounds, prior)
         engine.start()
@@ -468,6 +496,7 @@ def tune_fit(
 ) -> None:
     """評価ログからスタイルを学習し、profiles/style/<name>.json を更新する。"""
     from x3fdev.tune import describe_value, fit_style, write_style
+    from x3fdev.tune.policy import range_edges
 
     root = _root()
     try:
@@ -481,10 +510,24 @@ def tune_fit(
         rate = fs.consistency_agree / fs.consistency_total
         typer.echo(f"一貫性: {rate:.0%}（{fs.consistency_agree}/{fs.consistency_total}）")
     typer.echo(f"事後の不確かさ: {fs.posterior_std_mean:.3f}")
+    if fs.anchor_rate is not None:
+        typer.echo(f"最良点がアンカーに勝った割合: {fs.anchor_rate:.0%}（{fs.anchor_n} 回）")
     for k, v in fs.values.items():
         typer.echo(f"  {k:<16} {describe_value(k, v)}")
+    _echo_edges([e.__dict__ for e in range_edges(fs.values, fs.bounds)])
     path = write_style(root, style, fs)
     typer.echo(f"書き出しました: {path}")
+
+
+def _echo_edges(edges: list[dict[str, Any]]) -> None:
+    for e in edges:
+        where = "下端" if e["side"] == "min" else "上端"
+        hint = (
+            "物理的な限界でもあるので、--range-scale では広げられません（定義の見直しが必要）"
+            if e["physical"]
+            else "--range-scale で範囲を広げられます"
+        )
+        typer.echo(f"  ※ {e['name']} が範囲の{where}（{e['bound']:g}）に張り付いています: {hint}")
 
 
 @tune_app.command("status")
@@ -516,9 +559,32 @@ def tune_status(
         typer.echo(
             f"一貫性（全体）: {tc['agree'] / tc['total']:.0%}（{tc['agree']}/{tc['total']}）"
         )
+    pos = st["total"]["position"]
+    if pos["left"] + pos["right"]:
+        share = pos["left"] / (pos["left"] + pos["right"])
+        warn = (
+            "  ※ 偏りがあります。A/B の切り替え表示（UI の A キー）を試してください"
+            if pos["warning"]
+            else ""
+        )
+        typer.echo(f"左右の回答: 左 {pos['left']} / 右 {pos['right']}（左 {share:.0%}）{warn}")
+    an = st["anchor"]
+    if an["n"]:
+        line = f"最良点がアンカー（SPP オート出力）に勝った割合: {an['rate']:.0%}（{an['n']} 回）"
+        if an["first_half"] is not None and an["second_half"] is not None:
+            line += f"  前半 {an['first_half']:.0%} → 後半 {an['second_half']:.0%}"
+        typer.echo(line)
+        if an["warning"]:
+            typer.echo("  ※ 後半で下がっています。学習が好みと違う方向へ流れているおそれがあります")
+    _echo_edges(st["range_edges"])
     if st["progress"]:
         typer.echo("事後の不確かさの推移（比較の回数: 値。小さいほど確か）:")
         typer.echo("  " + "  ".join(f"{p['n']}: {p['posterior_std_mean']}" for p in st["progress"]))
+    if st["stale_style"]:
+        typer.echo(
+            f"現在のスタイルは {st['stale_style']} 用なので使われません"
+            f"（{st['param_space']} で tune fit すると置き換わります）"
+        )
     if st["style"]:
         typer.echo(f"現在のスタイル（{st['style']['updated_at']}）:")
         for k, v in st["style"]["values"].items():

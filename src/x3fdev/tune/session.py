@@ -5,6 +5,12 @@ tuning/<session_id>/comparisons.jsonl 評価ログ（1 行が 1 回の比較。�
 
 評価ログの値は物理値（param_space の単位）で記録する。範囲（range_scale）を変えても
 過去の評価ログをそのまま学習に使えるようにするため。
+
+評価ログの形式（session.json の log_format）:
+- comparisons-v1（M3）: kind・anchor・perceptual_diff・display がない。kind は consistency_check
+  から normal / consistency と読み替える
+- comparisons-v2（M3b）: 上の項目と、「どちらも良くない」（neither）、アンカーとの比較を加えた。
+  アンカーの側の値は null。session.json の画像ごとに、自動調整モデルが出した値を記録する
 """
 
 from __future__ import annotations
@@ -16,8 +22,12 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-Choice = Literal["left", "right", "equal", "skip"]
+Choice = Literal["left", "right", "equal", "neither", "skip"]
+Kind = Literal["normal", "consistency", "anchor"]
+Display = Literal["side", "ab"]
 LEARNABLE: tuple[Choice, ...] = ("left", "right")
+LOG_FORMAT = "comparisons-v2"
+ANCHOR_SPP_AUTO = "spp_auto"
 
 
 def tuning_dir(root: Path) -> Path:
@@ -33,6 +43,23 @@ class SessionImage:
     sha256: str
     file: str
     model: str
+    # アンカー（SPP オート出力の TIFF）。ない写真ではアンカーとの比較を出さない
+    anchor_file: str | None = None
+    anchor_sha256: str | None = None
+    # 自動調整モデルが出した値と、そのファイルの SHA-256（M3b）。あとで自動調整モデルを
+    # 学習し直したとき、tune fit が露出の差を補正するのに使う
+    autoadjust: dict[str, Any] | None = None
+
+    @staticmethod
+    def from_dict(d: dict[str, Any]) -> SessionImage:
+        return SessionImage(
+            sha256=d["sha256"],
+            file=d["file"],
+            model=d["model"],
+            anchor_file=d.get("anchor_file"),
+            anchor_sha256=d.get("anchor_sha256"),
+            autoadjust=d.get("autoadjust"),
+        )
 
 
 @dataclass(frozen=True)
@@ -45,6 +72,7 @@ class SessionInfo:
     bounds: dict[str, tuple[float, float]]
     images: list[SessionImage]
     started_at: str
+    log_format: str = "comparisons-v1"
 
     @staticmethod
     def from_dict(d: dict[str, Any]) -> SessionInfo:
@@ -55,8 +83,9 @@ class SessionInfo:
             pipeline=d["pipeline"],
             range_scale=float(d.get("range_scale", 1.0)),
             bounds={k: (float(v[0]), float(v[1])) for k, v in d["bounds"].items()},
-            images=[SessionImage(**i) for i in d["images"]],
+            images=[SessionImage.from_dict(i) for i in d["images"]],
             started_at=d["started_at"],
+            log_format=d.get("log_format", "comparisons-v1"),
         )
 
 
@@ -65,33 +94,56 @@ class Comparison:
     ts: str
     pair_id: str
     image: str  # "sha256:<hex>"
-    left: dict[str, float]
-    right: dict[str, float]
+    left: dict[str, float] | None  # アンカーの側は None
+    right: dict[str, float] | None
     choice: Choice
     rt_ms: int
     consistency_check: bool = False
     repeat_of: str | None = None  # 一貫性の検査で再提示した組の pair_id
+    kind: Kind = "normal"
+    anchor: str | None = None  # アンカーとの比較なら、その種類（spp_auto）
+    perceptual_diff: float | None = None  # 候補 2 枚の知覚差（縮小画像での ΔE2000 の平均）
+    display: Display | None = None  # 表示の方式（並べる / A/B の切り替え）
 
     @staticmethod
     def from_dict(d: dict[str, Any]) -> Comparison:
+        cc = bool(d.get("consistency_check", False))
+        pd = d.get("perceptual_diff")
         return Comparison(
             ts=d["ts"],
             pair_id=d["pair_id"],
             image=d["image"],
-            left={k: float(v) for k, v in d["left"].items()},
-            right={k: float(v) for k, v in d["right"].items()},
+            left=_values(d["left"]),
+            right=_values(d["right"]),
             choice=d["choice"],
             rt_ms=int(d["rt_ms"]),
-            consistency_check=bool(d.get("consistency_check", False)),
+            consistency_check=cc,
             repeat_of=d.get("repeat_of"),
+            kind=d.get("kind") or ("consistency" if cc else "normal"),
+            anchor=d.get("anchor"),
+            perceptual_diff=None if pd is None else float(pd),
+            display=d.get("display"),
         )
 
     def winner_loser(self) -> tuple[dict[str, float], dict[str, float]] | None:
+        """学習に使う勝ち・負けの組。アンカーとの比較と、左右を選ばなかった回答は None。"""
+        if self.kind == "anchor" or self.left is None or self.right is None:
+            return None
         if self.choice == "left":
             return self.left, self.right
         if self.choice == "right":
             return self.right, self.left
         return None
+
+    @property
+    def anchor_side(self) -> str | None:
+        if self.kind != "anchor":
+            return None
+        return "left" if self.left is None else "right"
+
+
+def _values(v: dict[str, Any] | None) -> dict[str, float] | None:
+    return None if v is None else {k: float(x) for k, x in v.items()}
 
 
 @dataclass
@@ -146,6 +198,7 @@ def create_session(
         bounds=bounds,
         images=images,
         started_at=now_iso(),
+        log_format=LOG_FORMAT,
     )
     (d / "session.json").write_text(
         json.dumps(asdict(info), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
@@ -188,10 +241,10 @@ def list_sessions(root: Path) -> list[Session]:
     return out
 
 
-def consistency(comparisons: list[Comparison]) -> tuple[int, int]:
-    """一貫性の検査（再提示）での一致数と検査数。同等・スキップは数えない。"""
+def consistency_results(comparisons: list[Comparison]) -> list[bool]:
+    """一貫性の検査（再提示）ごとの一致・不一致（回答の順）。同等・スキップなどは数えない。"""
     by_id = {c.pair_id: c for c in comparisons}
-    agree = total = 0
+    out = []
     for c in comparisons:
         if not c.consistency_check or c.repeat_of is None:
             continue
@@ -201,6 +254,11 @@ def consistency(comparisons: list[Comparison]) -> tuple[int, int]:
         a, b = orig.winner_loser(), c.winner_loser()
         if a is None or b is None:
             continue
-        total += 1
-        agree += int(a[0] == b[0])
-    return agree, total
+        out.append(a[0] == b[0])
+    return out
+
+
+def consistency(comparisons: list[Comparison]) -> tuple[int, int]:
+    """一貫性の検査（再提示）での一致数と検査数。"""
+    r = consistency_results(comparisons)
+    return sum(r), len(r)
