@@ -253,3 +253,17 @@ def test_wb_gain_is_diagonal_in_working_space() -> None:
     pi = PerImageParams(0.0, p.per_image.wb, wb_gain=g)
     b = scene_linear(img, META, p.camera_profile, pi)
     np.testing.assert_allclose(b, a * np.asarray(g, dtype=np.float32), rtol=1e-4, atol=1e-6)
+
+
+def test_highlight_slider_spares_top() -> None:
+    """ハイライトのスライダーは白の最上端を動かさない（全層飽和の部分が灰色にならない）。"""
+    import torch
+
+    from x3fdev.baselook.model import HIGHLIGHT_SPARE_FROM, _slider_curve
+
+    x = torch.tensor([0.5, 0.75, HIGHLIGHT_SPARE_FROM, 1.0])
+    z = torch.tensor(0.0)
+    y = _slider_curve(x, z, z, torch.tensor(-0.25))
+    assert float(y[1]) < 0.75 - 0.1
+    assert float(y[3]) == 1.0
+    assert abs(float(y[2]) - HIGHLIGHT_SPARE_FROM) < abs(float(y[1]) - 0.75)

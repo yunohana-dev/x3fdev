@@ -1,6 +1,6 @@
 """パイプライン: デコード後の画像に現像パラメータを順に適用して出力画像を得る。
 
-pipeline-v2（M2b）: 黒レベル → WB とハイライトの復元 → カメラプロファイル → 露出 →
+pipeline-v3（M2b）: 黒レベル → WB とハイライトの復元 → カメラプロファイル → 露出 →
 ベースルック（トーンカーブ → 3D LUT → スライダー）→ 色相シフト → 明瞭度 → 出力段。
 
 すべて純粋関数（入力の配列とパラメータ → 出力の配列）。ファイル I/O はしない。
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     # baselook.model が pipeline.color を使うので、実行時の import は関数の中で行う（循環を避ける）
     from x3fdev.baselook.model import LookParams
 
-PIPELINE_VERSION = "pipeline-v2"
+PIPELINE_VERSION = "pipeline-v3"
 
 __all__ = ["PARAM_SPACE", "PIPELINE_VERSION"]
 

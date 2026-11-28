@@ -42,6 +42,9 @@ LUT_SIZE = 17
 
 # スライダーの曲線の山の高さをそろえる係数（L(1-L)^3 の最大値は L=1/4 で 27/256）
 _BUMP = 256.0 / 27.0
+# ハイライトの山を、符号化した輝度でここから 1.0 にかけて 0 にする（pipeline-v3）。
+# 全層が飽和した部分（ほぼ白）がハイライトを下げたときに灰色の面になるのを防ぐ
+HIGHLIGHT_SPARE_FROM = 0.85
 # シーン側のスライダー: 18% グレーを中心にした EV
 _PIVOT_EV = float(np.log2(0.18))
 
@@ -141,14 +144,16 @@ def _slider_curve(
     """0〜1 の明るさの座標 x への、コントラスト・シャドウ・ハイライトの曲線。
 
     c: 中間を中心にした S 字（正で硬く）。s: 暗部の山（正で持ち上げ）。h: 明部の山（正で明るく）。
-    端点（0 と 1）は動かさない。
+    端点（0 と 1）は動かさない。明部の山は HIGHLIGHT_SPARE_FROM より上で 0 に落とす。
     """
     xc = torch.clamp(x, 0.0, 1.0)
+    t = torch.clamp((xc - HIGHLIGHT_SPARE_FROM) / (1.0 - HIGHLIGHT_SPARE_FROM), 0.0, 1.0)
+    keep = 1.0 - t * t * (3.0 - 2.0 * t)  # smoothstep
     return (
         x
         + c * xc * (1 - xc) * (2 * xc - 1)
         + s * _BUMP * xc * (1 - xc) ** 3
-        + h * _BUMP * xc**3 * (1 - xc)
+        + h * _BUMP * xc**3 * (1 - xc) * keep
     )
 
 

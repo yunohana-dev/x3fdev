@@ -35,7 +35,7 @@ def _comp(pid: str, choice: str, left: float, right: float, **kw: object) -> Com
 
 def test_session_append_and_resume(tmp_path: Path) -> None:
     s = create_session(
-        tmp_path, "default", "style-v2", "pipeline-v2", 1.1, search_bounds(1.1),
+        tmp_path, "default", "style-v2", "pipeline-v3", 1.1, search_bounds(1.1),
         [SessionImage("abc", "/x/a.X3F", "dp2")],
     )  # fmt: skip
     s.append(_comp("p1", "left", 1.2, 1.4))
