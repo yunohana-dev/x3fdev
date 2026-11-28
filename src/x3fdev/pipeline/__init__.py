@@ -53,6 +53,10 @@ class PerImageParams:
     # 自動調整モデルのスライダー（contrast, shadow, highlight, saturation）。
     # スタイルの値を足して使う
     sliders: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
+    # WB の補正: 作業色空間での対角のゲイン（輝度を変えない）。wb（カメラの色空間での WB）の後、
+    # カメラプロファイルの前にかける。自動調整モデルが SPP との WB の差をこの形で学習するので、
+    # 色温度に換算せずにそのまま使う（換算すると、彩度の高い色で学習時と結果が変わる。ADR 0006）
+    wb_gain: tuple[float, float, float] = (1.0, 1.0, 1.0)
 
 
 # カメラプロファイルがないときの露出のオフセット。dp0 Quattro の基準画像 19 組で、
@@ -178,7 +182,8 @@ def scene_linear(
     per_image: PerImageParams,
     style: dict[str, float] | None = None,
 ) -> Img:
-    """黒レベル → WB（スタイルの warmth を含む）とハイライトの復元 → カメラプロファイル → 露出。
+    """黒レベル → WB（スタイルの warmth を含む）とハイライトの復元 → WB の補正（作業色空間の
+    ゲイン）→ カメラプロファイル → 露出。
 
     シーンの linear 値（作業色空間）を返す。style が None なら、スタイル 0 とする。
     """
@@ -191,7 +196,8 @@ def scene_linear(
     # カメラの色空間の入力では、飽和したチャンネルを復元し、飽和に近い画素を白に寄せる
     x = reconstruct_highlights(x, wb_m) if np.isfinite(clip) else apply_matrix(x, wb_m)
     ev = profile.exposure_offset_ev + pi.exposure_ev + style["exposure"]
-    m = np.asarray(profile.matrix, dtype=np.float64) @ cm * 2.0**ev
+    gain = np.diag(np.asarray(pi.wb_gain, dtype=np.float64))
+    m = np.asarray(profile.matrix, dtype=np.float64) @ gain @ cm * 2.0**ev
     return apply_matrix(x, m)
 
 

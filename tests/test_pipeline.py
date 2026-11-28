@@ -241,3 +241,15 @@ def test_look_file_round_trip() -> None:
     np.testing.assert_array_equal(round_trip(back).lut.numpy(), back.lut.numpy())
     with pytest.raises(ValueError):
         look_from_dict(d | {"format": "look-v0"})
+
+
+def test_wb_gain_is_diagonal_in_working_space() -> None:
+    """WB の補正のゲインは、作業色空間でチャンネルごとの倍率としてかかる（学習時と同じ）。"""
+    rng = np.random.default_rng(4)
+    img = rng.uniform(0.05, 0.5, (4, 4, 3)).astype(np.float32)
+    p = _params()
+    a = scene_linear(img, META, p.camera_profile, p.per_image)
+    g = (1.1, 0.95, 0.8)
+    pi = PerImageParams(0.0, p.per_image.wb, wb_gain=g)
+    b = scene_linear(img, META, p.camera_profile, pi)
+    np.testing.assert_allclose(b, a * np.asarray(g, dtype=np.float32), rtol=1e-4, atol=1e-6)

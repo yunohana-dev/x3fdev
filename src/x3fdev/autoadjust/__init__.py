@@ -28,7 +28,6 @@ from x3fdev.pipeline import (
     PerImageParams,
     as_shot_white_balance,
     scene_linear,
-    white_balance_from_gain,
 )
 from x3fdev.pipeline import color as pc
 
@@ -252,10 +251,11 @@ def per_image_params(
     if model is None:
         return PerImageParams(0.0, wb0)
     pr = model.predict(image_features(preview, meta, profile, exif))
-    gain = targets_to_wb_gain(pr["wb_log_rg"], pr["wb_log_bg"])
+    g = targets_to_wb_gain(pr["wb_log_rg"], pr["wb_log_bg"])
     sl = model.sliders
     return PerImageParams(
         exposure_ev=round(pr["exposure_ev"], 4),
-        wb=white_balance_from_gain(meta, gain),
+        wb=wb0,
         sliders=(sl[0], sl[1], sl[2], sl[3]),
+        wb_gain=(float(g[0]), float(g[1]), float(g[2])),
     )
