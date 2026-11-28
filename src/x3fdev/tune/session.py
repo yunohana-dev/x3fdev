@@ -73,6 +73,7 @@ class SessionInfo:
     images: list[SessionImage]
     started_at: str
     log_format: str = "comparisons-v1"
+    fixed: dict[str, float] = field(default_factory=dict)  # 作成時のスタイルで固定したつまみ
 
     @staticmethod
     def from_dict(d: dict[str, Any]) -> SessionInfo:
@@ -86,6 +87,7 @@ class SessionInfo:
             images=[SessionImage.from_dict(i) for i in d["images"]],
             started_at=d["started_at"],
             log_format=d.get("log_format", "comparisons-v1"),
+            fixed={k: float(v) for k, v in d.get("fixed", {}).items()},
         )
 
 
@@ -184,6 +186,7 @@ def create_session(
     range_scale: float,
     bounds: dict[str, tuple[float, float]],
     images: list[SessionImage],
+    fixed: dict[str, float] | None = None,
 ) -> Session:
     base = tuning_dir(root)
     sid = new_session_id(base)
@@ -199,6 +202,7 @@ def create_session(
         images=images,
         started_at=now_iso(),
         log_format=LOG_FORMAT,
+        fixed=dict(fixed or {}),
     )
     (d / "session.json").write_text(
         json.dumps(asdict(info), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

@@ -3,6 +3,7 @@
 パラメータは bounds（物理値の範囲）で [0, 1]^d に正規化して扱う。
 - 最良点: 事後平均が最大の点
 - 挑戦者: 最良点との組で、獲得関数 EUBO（Expected Utility of the Best Option）が最大の点
+- 固定したつまみ（fixed）は、最良点・挑戦者ともその値にそろえる（その値での条件付きの最大）
 """
 
 from __future__ import annotations
@@ -75,8 +76,12 @@ class PreferenceModel:
         pairs: Sequence[tuple[dict[str, float], dict[str, float]]],
         bounds: dict[str, tuple[float, float]],
         seed: int = 0,
+        fixed: dict[str, float] | None = None,
     ) -> None:
         self.bounds = bounds
+        self.fixed = dict(fixed or {})
+        unit = to_unit(default_style() | self.fixed, bounds)
+        self._fixed_cols = [(NAMES.index(k), float(unit[NAMES.index(k)])) for k in self.fixed]
         self.n = len(pairs)
         self.rng = np.random.default_rng(seed)
         self.sobol = torch.quasirandom.SobolEngine(len(NAMES), scramble=True, seed=seed)  # type: ignore[no-untyped-call]
@@ -107,6 +112,18 @@ class PreferenceModel:
         self.model = m
         self.train_x = x
 
+    def _fix(self, x: torch.Tensor) -> torch.Tensor:
+        """固定したつまみの列を、その値に置き換える。"""
+        if not self._fixed_cols:
+            return x
+        x = x.clone()
+        for i, u in self._fixed_cols:
+            x[..., i] = u
+        return x
+
+    def _fix_values(self, v: dict[str, float]) -> dict[str, float]:
+        return v | self.fixed
+
     def _pool(self, around: Vec | None) -> torch.Tensor:
         s = self.sobol.draw(N_SOBOL).to(torch.float64)
         parts = [s]
@@ -115,7 +132,7 @@ class PreferenceModel:
             parts.append(torch.tensor(np.clip(local, 0, 1), dtype=torch.float64))
         if self.model is not None:
             parts.append(self.train_x)
-        return torch.cat(parts)
+        return self._fix(torch.cat(parts))
 
     def _posterior(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         assert self.model is not None
@@ -127,12 +144,12 @@ class PreferenceModel:
     def best(self) -> dict[str, float]:
         """事後平均が最大の点。モデルがまだなければ既定値。"""
         if self.model is None:
-            return default_style_clipped(self.bounds)
-        mu, _ = self._posterior(self.train_x)
+            return self._fix_values(default_style_clipped(self.bounds))
+        mu, _ = self._posterior(self._fix(self.train_x))
         start = self.train_x[int(mu.argmax())].numpy()
         pool = self._pool(start)
         mu, _ = self._posterior(pool)
-        return from_unit(pool[int(mu.argmax())].numpy(), self.bounds)
+        return self._fix_values(from_unit(pool[int(mu.argmax())].numpy(), self.bounds))
 
     def propose(self, k: int = 1) -> tuple[dict[str, float], list[dict[str, float]]]:
         """次に比べる組の候補: 最良点と、挑戦者の候補 k 個（獲得関数の大きい順）。
@@ -142,8 +159,8 @@ class PreferenceModel:
         best = self.best()
         bu = to_unit(best, self.bounds)
         if self.model is None:
-            others = self.sobol.draw(k).to(torch.float64).numpy()
-            return best, [from_unit(o, self.bounds) for o in others]
+            others = self._fix(self.sobol.draw(k).to(torch.float64)).numpy()
+            return best, [self._fix_values(from_unit(o, self.bounds)) for o in others]
         pool = self._pool(bu)
         pool = pool[(pool - torch.tensor(bu)).abs().max(dim=1).values > 0.02]
         b = torch.tensor(bu, dtype=torch.float64).expand(len(pool), -1)
@@ -152,7 +169,7 @@ class PreferenceModel:
             acq = AnalyticExpectedUtilityOfBestOption(self.model)
             v = acq(torch.stack([b, pool], dim=1))
         order = torch.argsort(v, descending=True)[:k]
-        return best, [from_unit(pool[int(i)].numpy(), self.bounds) for i in order]
+        return best, [self._fix_values(from_unit(pool[int(i)].numpy(), self.bounds)) for i in order]
 
     def utility_gap(self, a: dict[str, float], b: dict[str, float]) -> float:
         """今のモデルから見た、a の効用と b の効用の差。事後平均のばらつきで割った値。

@@ -407,6 +407,7 @@ def tune_run(
     from x3fdev.develop import list_inputs
     from x3fdev.pipeline import PIPELINE_VERSION
     from x3fdev.pipeline.param_space import PARAM_SPACE, search_bounds
+    from x3fdev.profiles import load_style_fixed
     from x3fdev.tune import (
         adjusted_comparisons,
         bounds_for,
@@ -459,6 +460,7 @@ def tune_run(
                     "SPP オート出力（X3F と同じ名前の TIFF）がある写真がないので、"
                     "アンカーとの比較は出しません"
                 )
+            fixed = load_style_fixed(root, style)
             session = create_session(
                 root,
                 style,
@@ -467,7 +469,10 @@ def tune_run(
                 range_scale,
                 search_bounds(range_scale),
                 images,
+                fixed,
             )
+            for k, v in fixed.items():
+                log.info("%s は %g に固定します（スタイル %s の固定）", k, v, style)
             log.info(
                 "セッション %s を作りました（%d 枚。アンカーあり %d 枚）",
                 session.info.id,
@@ -493,14 +498,39 @@ def tune_run(
 def tune_fit(
     style: Annotated[str, typer.Option("--style")] = "default",
     sessions: Annotated[list[str] | None, typer.Option("--sessions")] = None,
+    fix: Annotated[
+        list[str] | None,
+        typer.Option("--fix", help="つまみを固定して残りを学習する（例: saturation=0.2）"),
+    ] = None,
+    unfix: Annotated[
+        list[str] | None, typer.Option("--unfix", help="固定をやめるつまみ（例: saturation）")
+    ] = None,
 ) -> None:
-    """評価ログからスタイルを学習し、profiles/style/<name>.json を更新する。"""
+    """評価ログからスタイルを学習し、profiles/style/<name>.json を更新する。
+
+    前回の tune fit で固定したつまみは、--unfix で外すまで固定のまま。
+    """
+    from x3fdev.pipeline.param_space import STYLE_PARAM_BY_NAME, default_style, validate_style
+    from x3fdev.profiles import load_style_fixed
     from x3fdev.tune import describe_value, fit_style, write_style
     from x3fdev.tune.policy import range_edges
 
     root = _root()
+    fixed = load_style_fixed(root, style)
+    for name in unfix or []:
+        if fixed.pop(name, None) is None:
+            raise _fail(f"{name} は固定されていません")
+    for item in fix or []:
+        name, sep, value = item.partition("=")
+        if not sep or name not in STYLE_PARAM_BY_NAME:
+            raise _fail(f"--fix は <つまみ>=<値> で指定してください: {item!r}")
+        try:
+            fixed[name] = float(value)
+        except ValueError as e:
+            raise _fail(f"--fix の値が数値ではありません: {item!r}") from e
     try:
-        fs = fit_style(root, style, sessions)
+        validate_style(default_style() | fixed)
+        fs = fit_style(root, style, sessions, fixed)
     except (ValueError, FileNotFoundError) as e:
         raise _fail(str(e)) from e
     for sid, reason in fs.skipped:
@@ -513,8 +543,10 @@ def tune_fit(
     if fs.anchor_rate is not None:
         typer.echo(f"最良点がアンカーに勝った割合: {fs.anchor_rate:.0%}（{fs.anchor_n} 回）")
     for k, v in fs.values.items():
-        typer.echo(f"  {k:<16} {describe_value(k, v)}")
-    _echo_edges([e.__dict__ for e in range_edges(fs.values, fs.bounds)])
+        mark = "  （固定）" if k in fs.fixed else ""
+        typer.echo(f"  {k:<16} {describe_value(k, v)}{mark}")
+    edges = [e.__dict__ for e in range_edges(fs.values, fs.bounds) if e.name not in fs.fixed]
+    _echo_edges(edges)
     path = write_style(root, style, fs)
     typer.echo(f"書き出しました: {path}")
 
@@ -587,8 +619,10 @@ def tune_status(
         )
     if st["style"]:
         typer.echo(f"現在のスタイル（{st['style']['updated_at']}）:")
+        fixed = st["style"].get("fixed", {})
         for k, v in st["style"]["values"].items():
-            typer.echo(f"  {k:<16} {describe_value(k, v)}")
+            mark = "  （固定）" if k in fixed else ""
+            typer.echo(f"  {k:<16} {describe_value(k, v)}{mark}")
 
 
 if __name__ == "__main__":

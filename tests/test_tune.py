@@ -224,3 +224,31 @@ def test_exposure_shift_without_records_is_zero(tmp_path: Path) -> None:
     s = create_session(tmp_path, "default", "style-v2", "pipeline-v3", 1.0, search_bounds(1.0),
                        [SessionImage("abc", "/x/a.X3F", "dp2")])  # fmt: skip
     assert exposure_shift(tmp_path, s) == 0.0
+
+
+def test_fixed_parameter_is_held_in_best_and_proposals() -> None:
+    """固定したつまみは、最良点・挑戦者ともその値になり、残りは学習する。"""
+    b = search_bounds(1.0)
+    rng = np.random.default_rng(1)
+    pairs = []
+    for _ in range(30):
+        x, y = rng.uniform(0, 1, 10), rng.uniform(0, 1, 10)
+        vx, vy = from_unit(x, b), from_unit(y, b)
+        pairs.append((vx, vy) if vx["contrast"] > vy["contrast"] else (vy, vx))
+    m = PreferenceModel(pairs, b, fixed={"saturation": 0.2})
+    best = m.best()
+    assert best["saturation"] == 0.2 and best["contrast"] > 0.25
+    first, others = m.propose(4)
+    assert all(v["saturation"] == 0.2 for v in (first, *others))
+    m0 = PreferenceModel([], b, fixed={"saturation": 0.2})
+    f0, o0 = m0.propose(2)
+    assert f0["saturation"] == 0.2 and all(v["saturation"] == 0.2 for v in o0)
+
+
+def test_session_records_fixed(tmp_path: Path) -> None:
+    s = create_session(tmp_path, "default", "style-v2", "pipeline-v3", 1.0, search_bounds(1.0),
+                       [SessionImage("abc", "/x/a.X3F", "dp2")], {"saturation": 0.2})  # fmt: skip
+    assert load_session(tmp_path, s.info.id).info.fixed == {"saturation": 0.2}
+    old = create_session(tmp_path, "default", "style-v2", "pipeline-v3", 1.0, search_bounds(1.0),
+                         [SessionImage("abc", "/x/a.X3F", "dp2")])  # fmt: skip
+    assert load_session(tmp_path, old.info.id).info.fixed == {}

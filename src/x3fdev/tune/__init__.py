@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -15,7 +15,7 @@ from x3fdev.pipeline.param_space import (
     search_bounds,
     validate_style,
 )
-from x3fdev.profiles import autoadjust_path, style_path
+from x3fdev.profiles import autoadjust_path, load_style_fixed, style_path
 from x3fdev.tune import policy
 from x3fdev.tune.model import PreferenceModel, round_values, union_bounds
 from x3fdev.tune.session import (
@@ -178,17 +178,25 @@ class FitSummary:
     skipped: list[tuple[str, str]]
     anchor_n: int = 0
     anchor_rate: float | None = None
+    fixed: dict[str, float] = field(default_factory=dict)
 
 
-def fit_style(root: Path, style_name: str, only: list[str] | None = None) -> FitSummary:
+def fit_style(
+    root: Path,
+    style_name: str,
+    only: list[str] | None = None,
+    fixed: dict[str, float] | None = None,
+) -> FitSummary:
+    """評価ログからスタイルを学習する。fixed のつまみはその値に固定し、残りを学習する。"""
+    fixed = dict(fixed or {})
     sessions, skipped = usable_sessions(root, style_name, only)
     comps = adjusted_comparisons(root, sessions)
     pairs = learnable_pairs(comps)
     if len(pairs) < 3:
         raise ValueError(f"学習に使える比較が少なすぎます（{len(pairs)} 件）")
     bounds = bounds_for(sessions)
-    model = PreferenceModel(pairs, bounds)
-    values = validate_style(round_values(model.best()))
+    model = PreferenceModel(pairs, bounds, fixed=fixed)
+    values = validate_style(round_values(model.best()) | fixed)
     agree, total = consistency(comps)
     trend = policy.anchor_trend(comps)
     return FitSummary(
@@ -202,6 +210,7 @@ def fit_style(root: Path, style_name: str, only: list[str] | None = None) -> Fit
         skipped=skipped,
         anchor_n=trend.n,
         anchor_rate=trend.rate,
+        fixed=fixed,
     )
 
 
@@ -213,6 +222,7 @@ def write_style(root: Path, style_name: str, fs: FitSummary) -> Path:
         "param_space": PARAM_SPACE,
         "pipeline": PIPELINE_VERSION,
         "values": fs.values,
+        "fixed": fs.fixed,
         "derived_from": fs.sessions,
         "metrics": {
             "n_comparisons": fs.n_comparisons,
@@ -270,8 +280,9 @@ def status(root: Path, style_name: str) -> dict[str, Any]:
     edges = []
     if len(pairs) >= 3:
         bounds = bounds_for(sessions)
-        best = PreferenceModel(pairs, bounds).best()
-        edges = [e.__dict__ for e in policy.range_edges(best, bounds)]
+        fixed = load_style_fixed(root, style_name)
+        best = PreferenceModel(pairs, bounds, fixed=fixed).best()
+        edges = [e.__dict__ for e in policy.range_edges(best, bounds) if e.name not in fixed]
     p = style_path(root, style_name)
     style = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else None
     stale_style = None

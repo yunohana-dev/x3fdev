@@ -1,26 +1,32 @@
 {
-  "param_space": "style-v1",
-  "pipeline": "pipeline-v1",
+  "param_space": "style-v2",
+  "pipeline": "pipeline-v3",
   "values": {
-    "contrast": 1.3072,
-    "pivot": -0.2499,
-    "highlight_rolloff": 1.0,
-    "shadow_lift": 0.006476,
-    "saturation": 1.01778,
-    "hue_warm": -9.298,
-    "hue_green": -10.008,
-    "hue_blue": 7.064,
-    "shadow_tint": 0.014634,
-    "highlight_tint": 0.006556
+    "exposure": -0.1421,
+    "contrast": -0.02564,
+    "shadow": 0.26475,
+    "highlight": 0.06706,
+    "saturation": 0.2,
+    "hue_warm": -9.654,
+    "hue_green": -0.795,
+    "hue_blue": -8.364,
+    "clarity": 0.54272,
+    "warmth": 0.398
+  },
+  "fixed": {
+    "saturation": 0.2
   },
   "derived_from": [
-    "2026-11-27_001"
+    "2026-11-29_001",
+    "2026-11-29_002"
   ],
   "metrics": {
-    "n_comparisons": 204,
-    "consistency_rate": 0.619,
-    "consistency_checks": 21,
-    "posterior_std_mean": 3.8726
+    "n_comparisons": 146,
+    "consistency_rate": 0.75,
+    "consistency_checks": 20,
+    "posterior_std_mean": 5.2327,
+    "anchor_win_rate": 0.846,
+    "anchor_comparisons": 26
   },
-  "updated_at": "2026-11-27T02:47:22+09:00"
+  "updated_at": "2026-11-29T03:12:37+09:00"
 }

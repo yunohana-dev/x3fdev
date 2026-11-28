@@ -150,6 +150,7 @@ class TuningEngine:
         self.cache = cache
         self.session = session
         self.bounds = bounds
+        self.fixed = session.info.fixed
         self.prior = prior
         self.rng = np.random.default_rng(seed + len(session.comparisons))
         self.lock = threading.Condition()
@@ -275,7 +276,7 @@ class TuningEngine:
                 return pair
 
         img_idx = n % len(self.images)
-        model = PreferenceModel(pairs, self.bounds, seed=n)
+        model = PreferenceModel(pairs, self.bounds, seed=n, fixed=self.fixed)
         self.metrics = model.metrics()
         best, challengers = model.propose(N_CHALLENGERS)
         self._record_best(model, len(pairs), best)
@@ -354,7 +355,7 @@ class TuningEngine:
     ) -> Pair:
         img_idx = anchored[(n // policy.ANCHOR_EVERY) % len(anchored)]
         img = self.images[img_idx]
-        best = round_values(PreferenceModel(pairs, self.bounds, seed=n).best())
+        best = round_values(PreferenceModel(pairs, self.bounds, seed=n, fixed=self.fixed).best())
         a = self._anchor(img)
         small = np.asarray(
             cv2.resize(
@@ -388,7 +389,7 @@ class TuningEngine:
         for count in range(start, n, 5):
             if self.stopped:
                 return
-            m = PreferenceModel(pairs[:count], self.bounds, seed=count)
+            m = PreferenceModel(pairs[:count], self.bounds, seed=count, fixed=self.fixed)
             self._record_best(m, count, m.best())
         with self.lock:
             self.best_history.sort(key=lambda x: x[0])

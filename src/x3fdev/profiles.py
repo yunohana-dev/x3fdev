@@ -84,6 +84,17 @@ def load_camera_profile(root: Path, model: CameraModel) -> tuple[CameraProfileVa
     )
 
 
+def load_style_fixed(root: Path, name: str) -> dict[str, float]:
+    """スタイルで固定したつまみ（tune fit --fix）。古い param_space のスタイルなら空。"""
+    p = style_path(root, name)
+    if not p.is_file():
+        return {}
+    d = json.loads(p.read_text())
+    if d.get("param_space") != PARAM_SPACE:
+        return {}
+    return {k: float(v) for k, v in d.get("fixed", {}).items()}
+
+
 def load_style(root: Path, name: str) -> tuple[dict[str, float], bool]:
     """スタイルを読む。なければ param_space の既定値（スタイル 0）を返す。
 
