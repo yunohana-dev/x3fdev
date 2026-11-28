@@ -17,7 +17,13 @@ from x3fdev.cache import Cache, CacheEntry
 from x3fdev.external import exiftool_path, run
 from x3fdev.pipeline import DevelopParams, OutputParams
 from x3fdev.pipeline import run as run_pipeline
-from x3fdev.profiles import load_autoadjust, load_base_look, load_camera_profile, load_style
+from x3fdev.profiles import (
+    load_autoadjust,
+    load_base_look,
+    load_camera_profile,
+    load_style,
+    style_path,
+)
 
 log = logging.getLogger(__name__)
 
@@ -135,8 +141,8 @@ def develop_file(
         return DevelopResult(src, out, None, "", det.model.key, skipped=True)
 
     style, has_style = load_style(root, style_name)
-    if not has_style:
-        log.warning("スタイル %r がありません。既定値で現像します", style_name)
+    if not has_style and not style_path(root, style_name).is_file():
+        log.warning("スタイル %r がありません。スタイル 0 で現像します", style_name)
 
     entry = cache_.get(src, det.model)
     params = resolve_params(root, entry, det.model, exif, style)

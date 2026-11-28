@@ -369,6 +369,7 @@ def develop(
         if not r.skipped and r.params is not None:
             pi = r.params.per_image
             wb = f"{pi.wb.temp:.0f}K/{pi.wb.tint:+.1f}" if pi.wb else "-"
+            wb += " 補正 " + "/".join(f"{g:.2f}" for g in pi.wb_gain)
             log.info("  -> %s（%s、露出 %+.2f EV、WB %s）", r.output, r.model, pi.exposure_ev, wb)
     if failed:
         raise _fail(f"{failed} 件の現像に失敗しました")
