@@ -219,7 +219,7 @@ def base_look(
         typer.Option("--eval", help="X3F と SPP オート出力の組（評価だけに使う。holdout/）"),
     ] = None,
     camera_key: Annotated[str | None, typer.Option("--camera", help="機種を上書きする")] = None,
-    lut_smooth: Annotated[float, typer.Option("--lut-smooth", help="LUT の滑らかさの重み")] = 10.0,
+    lut_smooth: Annotated[float, typer.Option("--lut-smooth", help="LUT の滑らかさの重み")] = 0.5,
     iters: Annotated[int, typer.Option("--iters", min=100)] = 2000,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="結果を表示するだけでプロファイルを書かない")

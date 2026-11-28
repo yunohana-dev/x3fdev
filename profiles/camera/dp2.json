@@ -1,6 +1,6 @@
 {
   "model": "dp2",
-  "pipeline": "pipeline-v1",
+  "pipeline": "pipeline-v2",
   "decoder": {
     "name": "x3f_extract",
     "commit": "e8b48cac0de92c1f0e694ac87a9e0fc31d65cbe3",
@@ -120,5 +120,5 @@
       ]
     ]
   },
-  "updated_at": "2026-11-28T00:23:59+09:00"
+  "updated_at": "2026-11-28T19:52:01+09:00"
 }

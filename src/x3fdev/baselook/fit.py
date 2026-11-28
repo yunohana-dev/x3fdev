@@ -47,7 +47,7 @@ class FitConfig:
     slider_mode: bm.SliderMode = "display"
     iters: int = 2000
     lr: float = 0.01
-    lut_smooth: float = 10.0  # LUT の 2 階差分の二乗和への重み
+    lut_smooth: float = 0.5  # LUT の 2 階差分の二乗和への重み（M2b で 10 と比べて決めた）
     reg_sliders: float = 0.5
     reg_exposure: float = 0.02
     reg_wb: float = 0.5
