@@ -129,6 +129,6 @@
   - README の表に、未実装の `geotag`、`cache du / clear`、`--save-sidecar` / `--from-sidecar` が注記なしで載っている
   - `design.md` 4 章のキャッシュの `linear.tif` は、実装では `linear.npy`（float16）
   - `design.md` 2 章の scikit-learn は依存にない（リッジ回帰は自前の実装）
-  - `design.md` 13 章の CLI に `tune fit --fix / --unfix` がない
+  - ~~`design.md` 13 章の CLI に `tune fit --fix / --unfix` がない~~ → 対応済み（2026-12-01）
   - `design.md` 17 章の「18 章 M2b」は 15 章
   - `external.py` の exiftool の案内が `brew install`（環境は Debian）

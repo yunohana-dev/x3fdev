@@ -387,6 +387,21 @@ tune_app = typer.Typer(no_args_is_help=True, help="スタイルのチューニ�
 app.add_typer(tune_app, name="tune")
 
 
+def _parse_fix(items: list[str] | None) -> dict[str, float]:
+    from x3fdev.pipeline.param_space import STYLE_PARAM_BY_NAME
+
+    out: dict[str, float] = {}
+    for item in items or []:
+        name, sep, value = item.partition("=")
+        if not sep or name not in STYLE_PARAM_BY_NAME:
+            raise _fail(f"--fix は <つまみ>=<値> で指定してください: {item!r}")
+        try:
+            out[name] = float(value)
+        except ValueError as e:
+            raise _fail(f"--fix の値が数値ではありません: {item!r}") from e
+    return out
+
+
 @tune_app.command("init")
 def tune_init(
     style: Annotated[str, typer.Option("--style")] = "default",
@@ -409,16 +424,34 @@ def tune_run(
     port: Annotated[int, typer.Option("--port")] = 8765,
     resume: Annotated[str | None, typer.Option("--resume", help="再開するセッションの ID")] = None,
     recursive: Annotated[bool, typer.Option("-r", help="ディレクトリを再帰的にたどる")] = False,
+    inherit: Annotated[
+        list[str] | None,
+        typer.Option("--inherit", help="このスタイルの今の評価ログも学習に使う（スタイルの名前）"),
+    ] = None,
+    fresh: Annotated[
+        bool, typer.Option("--fresh", help="このスタイルの、これまでのセッションを学習に使わない")
+    ] = False,
+    fix: Annotated[
+        list[str] | None, typer.Option("--fix", help="つまみを固定する（例: exposure=-0.14）")
+    ] = None,
 ) -> None:
-    """評価用の画像を選び、ブラウザでペア比較を行う。"""
+    """評価用の画像を選び、ブラウザでペア比較を行う。
+
+    --inherit・--fresh・--fix は新しいセッションを作るときだけ使え、session.json に記録する。
+    """
     from x3fdev.cache import Cache
     from x3fdev.develop import list_inputs
     from x3fdev.pipeline import PIPELINE_VERSION
-    from x3fdev.pipeline.param_space import PARAM_SPACE, search_bounds
-    from x3fdev.profiles import load_style_fixed
+    from x3fdev.pipeline.param_space import (
+        PARAM_SPACE,
+        default_style,
+        search_bounds,
+        validate_style,
+    )
     from x3fdev.tune import (
         adjusted_comparisons,
         bounds_for,
+        current_fixed,
         exposure_shift,
         session_image,
         usable_sessions,
@@ -432,6 +465,8 @@ def tune_run(
     root = _root()
     try:
         cache_ = Cache(root, X3fExtract.locate(root))
+        if resume and (inherit or fresh or fix):
+            raise _fail("--inherit・--fresh・--fix は新しいセッションを作るときだけ指定できます")
         if resume:
             session = load_session(root, resume)
             if session.info.param_space != PARAM_SPACE:
@@ -468,7 +503,21 @@ def tune_run(
                     "SPP オート出力（X3F と同じ名前の TIFF）がある写真がないので、"
                     "アンカーとの比較は出しません"
                 )
-            fixed = load_style_fixed(root, style)
+            inherited: list[str] = []
+            for name in inherit or []:
+                if name == style:
+                    raise _fail("--inherit には別のスタイルの名前を指定してください")
+                ss, _ = usable_sessions(root, name)
+                if not ss:
+                    raise _fail(f"スタイル {name} に引き継げるセッションがありません")
+                inherited += [s.info.id for s in ss if s.info.id not in inherited]
+            if fresh:
+                fixed = {}
+            else:
+                own, _ = usable_sessions(root, style)
+                fixed = current_fixed(root, style, own)
+            fixed |= _parse_fix(fix)
+            validate_style(default_style() | fixed)
             session = create_session(
                 root,
                 style,
@@ -478,9 +527,15 @@ def tune_run(
                 search_bounds(range_scale),
                 images,
                 fixed,
+                inherited,
+                fresh,
             )
             for k, v in fixed.items():
-                log.info("%s は %g に固定します（スタイル %s の固定）", k, v, style)
+                log.info("%s は %g に固定します", k, v)
+            if inherited:
+                log.info("引き継ぐセッション: %s", ", ".join(inherited))
+            if fresh:
+                log.info("スタイル %s のこれまでのセッションは学習に使いません", style)
             log.info(
                 "セッション %s を作りました（%d 枚。アンカーあり %d 枚）",
                 session.info.id,
@@ -518,24 +573,19 @@ def tune_fit(
 
     前回の tune fit で固定したつまみは、--unfix で外すまで固定のまま。
     """
-    from x3fdev.pipeline.param_space import STYLE_PARAM_BY_NAME, default_style, validate_style
-    from x3fdev.profiles import load_style_fixed
-    from x3fdev.tune import describe_value, fit_style, write_style
+    from x3fdev.pipeline.param_space import default_style, validate_style
+    from x3fdev.tune import current_fixed, describe_value, fit_style, usable_sessions, write_style
     from x3fdev.tune.policy import range_edges
 
     root = _root()
-    fixed = load_style_fixed(root, style)
+    try:
+        fixed = current_fixed(root, style, usable_sessions(root, style, sessions)[0])
+    except (ValueError, FileNotFoundError) as e:
+        raise _fail(str(e)) from e
     for name in unfix or []:
         if fixed.pop(name, None) is None:
             raise _fail(f"{name} は固定されていません")
-    for item in fix or []:
-        name, sep, value = item.partition("=")
-        if not sep or name not in STYLE_PARAM_BY_NAME:
-            raise _fail(f"--fix は <つまみ>=<値> で指定してください: {item!r}")
-        try:
-            fixed[name] = float(value)
-        except ValueError as e:
-            raise _fail(f"--fix の値が数値ではありません: {item!r}") from e
+    fixed |= _parse_fix(fix)
     try:
         validate_style(default_style() | fixed)
         fs = fit_style(root, style, sessions, fixed)
@@ -591,6 +641,8 @@ def tune_status(
         typer.echo(
             f"  {r['id']}  画像 {r['images']}  回答 {r['answered']}（学習 {r['learnable']}）"
             f"  一貫性 {cs}  範囲 x{r['range_scale']}"
+            + (f"  （{r['style']} から引き継ぎ）" if r["style"] != style else "")
+            + ("  （ここから学習し直し）" if r["fresh"] else "")
         )
     for s in st["skipped"]:
         typer.echo(f"  除外: {s['id']}（{s['reason']}）")

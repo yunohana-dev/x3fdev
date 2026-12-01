@@ -281,3 +281,25 @@ def test_session_records_fixed(tmp_path: Path) -> None:
     old = create_session(tmp_path, "default", "style-v2", "pipeline-v3", 1.0, search_bounds(1.0),
                          [SessionImage("abc", "/x/a.X3F", "dp2")])  # fmt: skip
     assert load_session(tmp_path, old.info.id).info.fixed == {}
+
+
+def test_lineage_inherit_and_fresh(tmp_path: Path) -> None:
+    """--inherit は別のスタイルのセッションを加え、--fresh はそれより前の自分のセッションを外す。"""
+    from x3fdev.tune import lineage
+    from x3fdev.tune.session import list_sessions
+
+    img = [SessionImage("abc", "/x/a.X3F", "dp0_quattro")]
+
+    def mk(style: str, **kw: object) -> str:
+        s = create_session(tmp_path, style, "style-v2", "pipeline-v3", 1.0, search_bounds(1.0),
+                           img, **kw)  # type: ignore[arg-type]  # fmt: skip
+        return s.info.id
+
+    old1, old2 = mk("default"), mk("default")
+    v = mk("vivid", inherit=[old1, old2], fixed={"saturation": 0.15})
+    d = mk("default", fresh=True, fixed={"exposure": -0.14})
+    all_ = list_sessions(tmp_path)
+    assert [s.info.id for s in lineage(all_, "vivid")] == [old1, old2, v]
+    assert [s.info.id for s in lineage(all_, "default")] == [d]
+    r = load_session(tmp_path, v).info
+    assert r.inherit == [old1, old2] and not r.fresh and r.fixed == {"saturation": 0.15}

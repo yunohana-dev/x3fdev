@@ -126,12 +126,14 @@ def adjusted_comparisons(root: Path, sessions: list[Session]) -> list[Comparison
 def usable_sessions(
     root: Path, style_name: str, only: list[str] | None = None
 ) -> tuple[list[Session], list[tuple[str, str]]]:
-    """学習に使うセッションと、除外したセッション（id, 理由）を返す。"""
+    """学習に使うセッションと、除外したセッション（id, 理由）を返す。
+
+    スタイルのセッションのうち、最後の --fresh のセッションから後を使う。それらのセッションが
+    --inherit で引き継いだ（別のスタイルの）セッションも加える。
+    """
     use, skipped = [], []
-    for s in list_sessions(root):
+    for s in lineage(list_sessions(root), style_name) if only is None else list_sessions(root):
         if only is not None and s.info.id not in only:
-            continue
-        if only is None and s.info.style_name != style_name:
             continue
         if s.info.param_space != PARAM_SPACE:
             skipped.append(
@@ -151,6 +153,37 @@ def usable_sessions(
         if missing:
             raise ValueError(f"セッションがありません: {sorted(missing)}")
     return use, skipped
+
+
+def lineage(all_sessions: list[Session], style_name: str) -> list[Session]:
+    """スタイルの学習に使うセッション（param_space で除外する前。id の順）。"""
+    own = [s for s in all_sessions if s.info.style_name == style_name]
+    starts = [i for i, s in enumerate(own) if s.info.fresh]
+    if starts:
+        own = own[starts[-1] :]
+    by_id = {s.info.id: s for s in all_sessions}
+    ids = {s.info.id for s in own}
+    for s in own:
+        for sid in s.info.inherit:
+            if sid not in by_id:
+                raise ValueError(f"セッション {s.info.id} が引き継ぐセッションがありません: {sid}")
+            ids.add(sid)
+    return [s for s in all_sessions if s.info.id in ids]
+
+
+def current_fixed(root: Path, style_name: str, sessions: list[Session]) -> dict[str, float]:
+    """今の固定。スタイルのファイルが今の系列（最新のセッション）から学習したものならその固定、
+    そうでなければ（--fresh の後でまだ tune fit していないなど）最新のセッションの固定。"""
+    own = [s for s in sessions if s.info.style_name == style_name]
+    if not own:
+        return load_style_fixed(root, style_name)
+    latest = own[-1]
+    p = style_path(root, style_name)
+    if p.is_file():
+        d = json.loads(p.read_text(encoding="utf-8"))
+        if d.get("param_space") == PARAM_SPACE and latest.info.id in d.get("derived_from", []):
+            return {k: float(v) for k, v in d.get("fixed", {}).items()}
+    return dict(latest.info.fixed)
 
 
 def learnable_pairs(
@@ -261,6 +294,8 @@ def status(root: Path, style_name: str) -> dict[str, Any]:
         rows.append(
             {
                 "id": s.info.id,
+                "style": s.info.style_name,
+                "fresh": s.info.fresh,
                 "started_at": s.info.started_at,
                 "images": len(s.info.images),
                 "range_scale": s.info.range_scale,
@@ -280,7 +315,7 @@ def status(root: Path, style_name: str) -> dict[str, Any]:
     edges = []
     if len(pairs) >= 3:
         bounds = bounds_for(sessions)
-        fixed = load_style_fixed(root, style_name)
+        fixed = current_fixed(root, style_name, sessions)
         best = PreferenceModel(pairs, bounds, fixed=fixed).best()
         edges = [e.__dict__ for e in policy.range_edges(best, bounds) if e.name not in fixed]
     p = style_path(root, style_name)

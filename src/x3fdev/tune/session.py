@@ -80,6 +80,9 @@ class SessionInfo:
     started_at: str
     log_format: str = "comparisons-v1"
     fixed: dict[str, float] = field(default_factory=dict)  # 作成時のスタイルで固定したつまみ
+    # 別のスタイルから引き継いで学習に使うセッション（tune run --inherit。作成時に id で記録）
+    inherit: list[str] = field(default_factory=list)
+    fresh: bool = False  # これより前の同じスタイルのセッションを使わない（tune run --fresh）
 
     @staticmethod
     def from_dict(d: dict[str, Any]) -> SessionInfo:
@@ -94,6 +97,8 @@ class SessionInfo:
             started_at=d["started_at"],
             log_format=d.get("log_format", "comparisons-v1"),
             fixed={k: float(v) for k, v in d.get("fixed", {}).items()},
+            inherit=list(d.get("inherit", [])),
+            fresh=bool(d.get("fresh", False)),
         )
 
 
@@ -205,6 +210,8 @@ def create_session(
     bounds: dict[str, tuple[float, float]],
     images: list[SessionImage],
     fixed: dict[str, float] | None = None,
+    inherit: list[str] | None = None,
+    fresh: bool = False,
 ) -> Session:
     base = tuning_dir(root)
     sid = new_session_id(base)
@@ -221,6 +228,8 @@ def create_session(
         started_at=now_iso(),
         log_format=LOG_FORMAT,
         fixed=dict(fixed or {}),
+        inherit=list(inherit or []),
+        fresh=fresh,
     )
     (d / "session.json").write_text(
         json.dumps(asdict(info), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
