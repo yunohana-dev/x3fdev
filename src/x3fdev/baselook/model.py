@@ -157,6 +157,29 @@ def _slider_curve(
     )
 
 
+@dataclass(frozen=True)
+class SliderCurveRange:
+    min: float
+    max: float
+    monotonic: bool
+
+    @property
+    def ok(self) -> bool:
+        """階調が反転せず、0〜1 に収まっている。"""
+        return self.monotonic and self.min >= 0.0 and self.max <= 1.0
+
+
+def slider_curve_range(c: float, s: float, h: float, n: int = 2001) -> SliderCurveRange:
+    """スライダーの曲線が 0〜1 の入力でとる値の範囲と、単調かどうか（検査用）。
+
+    c・s・h は合計値（自動調整モデルの値＋スタイル）。山を足し合わせる形なので、値が大きいと
+    曲線が 0 を下回る・1 を超える・階調が反転する（design.md 17 章「スライダーの曲線の破綻」）。
+    """
+    x = torch.linspace(0.0, 1.0, n, dtype=torch.float64)
+    y = _slider_curve(x, *(torch.tensor(v, dtype=torch.float64) for v in (c, s, h)))
+    return SliderCurveRange(float(y.min()), float(y.max()), bool((torch.diff(y) >= 0).all()))
+
+
 def _saturate(rgb: torch.Tensor, sat: torch.Tensor) -> torch.Tensor:
     """Oklab の彩度を exp(sat) 倍にする。"""
     lab = to_oklab(rgb)

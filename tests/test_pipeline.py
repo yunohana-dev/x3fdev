@@ -267,3 +267,26 @@ def test_highlight_slider_spares_top() -> None:
     assert float(y[1]) < 0.75 - 0.1
     assert float(y[3]) == 1.0
     assert abs(float(y[2]) - HIGHLIGHT_SPARE_FROM) < abs(float(y[1]) - 0.75)
+
+
+def test_slider_curve_range_reports_breakdown() -> None:
+    """スライダーの曲線の検査: 小さい値では単調で 0〜1 に収まり、強い値での破綻を検出する。
+
+    破綻する範囲そのものは未確定事項（design.md 17 章「スライダーの曲線の破綻」）。
+    曲線の形を変えたら、下の「破綻する」側の値を見直す。
+    """
+    from x3fdev.baselook.model import slider_curve_range
+
+    assert slider_curve_range(0.0, 0.0, 0.0).ok
+    # 3 機種の自動調整モデルの値と、スタイル default を足した値の程度
+    assert slider_curve_range(-0.2, 0.01, -0.02).ok
+    assert slider_curve_range(-0.07, 0.23, 0.03).ok
+    # シャドウの負は -27/256 ≈ -0.105 より先で暗部が負になる
+    assert slider_curve_range(0.0, -0.10, 0.0).ok
+    r = slider_curve_range(0.0, -0.25, 0.0)
+    assert r.min < -0.05 and not r.monotonic
+    # ハイライトの正は +0.105 より先で 1 を超える
+    r = slider_curve_range(0.0, 0.0, 0.25)
+    assert r.max > 1.05 and not r.monotonic
+    # 単調かどうかは組み合わせで決まる（コントラストを上げると、シャドウの限界が手前に来る）
+    assert not slider_curve_range(0.4, -0.10, 0.0).ok

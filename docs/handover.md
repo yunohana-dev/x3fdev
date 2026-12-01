@@ -24,7 +24,7 @@
 
 | # | 内容 | 場所 | 状態 |
 |---|---|---|---|
-| 1 | シャドウ・ハイライトのスライダーの曲線が、探索範囲の中で破綻する | `baselook/model.py` の `_slider_curve`、`pipeline/param_space.py` | 未対応 |
+| 1 | シャドウ・ハイライトのスライダーの曲線が、探索範囲の中で破綻する | `baselook/model.py` の `_slider_curve`、`pipeline/param_space.py` | 記録と比較スクリプトまで（挙動は変えていない。ユーザーの判断待ち） |
 | 2 | `pipeline-vN` の git tag がない | — | 未対応（ユーザーの判断待ち） |
 | 3 | `develop` の出力名の衝突と、中途半端な出力 | `develop/__init__.py` の `develop_file` | 対応済み |
 | 4 | 評価ログの最終行が壊れた後に再開すると、全セッションが読めなくなる | `tune/session.py` の `Session.append`、`load_session` | 対応済み |
@@ -43,6 +43,23 @@
 - 現在のスタイル `default`（dp0 Quattro での合計 shadow +0.234、highlight +0.034）は単調で、影響を受けない
 
 色の見え方に関わり、直し方によって `pipeline` か `param_space` の版が上がる。
+
+対応（2026-11-30。ユーザーの判断で、挙動は変えずに記録と比較の準備まで）:
+
+- 詳しく調べて、最初の見立てを改めた
+  - 0〜1 に切り詰めるだけでは見た目は変わらない。負の輝度と 1 超えは、今も黒と白に切り詰められている
+  - 単調かどうかはコントラストとの組み合わせで決まる（コントラスト +0.4 ではシャドウ −0.105 でも反転する）。つまみごとの限界では防げない
+  - 既定の範囲を合計値として格子で調べると、1089 点のうち 607 点で 0〜1 を外れるか反転する
+- `design.md` 17 章「未確定事項」に、分析・案・決め方を追記した
+- `baselook/model.py` に検査用の `slider_curve_range` を足した（現像では使わない）。テストは `tests/test_pipeline.py` の `test_slider_curve_range_reports_breakdown`
+- `scripts/review_slider_curve_options.py`: 今の曲線と案（`soft`）の比較画像を作る。引数なしで実行すると、曲線だけの検査の表を出す（これは Mac で実行して確かめた）。**比較画像の部分は実行していない**
+
+次にすること（WSL で）:
+
+1. `uv run scripts/review_slider_curve_options.py <training/ の X3F を数枚>` を実行し、`tmp/reports/review/slider-curve/` の比較画像をユーザーに見せる（暗部の多い写真と、空や白壁のある写真を入れる）
+2. ユーザーが形を決めたら、`_slider_curve` を変えて `pipeline-v4` に上げる。その前に `pipeline-v3` の git tag を打つ（2 番）
+3. `calibrate` → `base-look` を 3 機種でやり直す。範囲を変えるなら `style-v3` とし、チューニングのやり直しになる
+4. 形を変えない場合も、`tune fit` / `tune status` で「最良点と自動調整モデルの値の合計が破綻する範囲にある」ことを警告する案がある（`slider_curve_range` が使える）
 
 ### 2. git tag がない
 
