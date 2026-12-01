@@ -109,7 +109,7 @@
 
 - `tune/anchor.py` の `find_anchor`: X3F と同じ名前の TIFF を無条件に SPP オート出力とみなす。`calib/` を `tune run --input` に渡すと、標準基準画像が黙ってアンカーになる
 - `tune/engine.py` の `_crop`: 左右の等倍表示のリクエストが同時に来ると、フル解像度を二重に読む。`full_shape` を `crop` の後に代入するので、`(0, 0)` のまま使われる競合もありうる
-- `tune/model.py` の `push_away`: 範囲内に切り詰めるだけで、固定したつまみの値を戻さない。`--fix` の値が探索範囲の外にあると、固定が外れた候補が出る
+- ~~`tune/model.py` の `push_away`: 範囲内に切り詰めるだけで、固定したつまみの値を戻さない。`--fix` の値が探索範囲の外にあると、固定が外れた候補が出る~~ → 対応済み（2026-12-01。`engine.py` で固定の値を戻す）
 - `cli.py` の `tune run`: セッションを作った後に起動が失敗すると（ポートが使用中など）、空のセッションが `tuning/` に残る
 - `cache/__init__.py` の `Cache.get`: 同じ X3F を 2 つのプロセスが同時にデコードすると、後の `os.replace` が失敗する。M4 の `--jobs` で起きる
 - `tune/__init__.py` の `exposure_shift`: 自動調整モデルを作り直すと、`tune fit` / `status` に元の X3F が必要になり、毎回ハッシュを取り直す。`status` では 3 回走る

@@ -314,7 +314,7 @@ class TuningEngine:
                 return c, round(d, 3)
             tried.append((d, c))
         for t in PUSH_FACTORS:
-            c = round_values(push_away(best, challengers[0], t, self.bounds))
+            c = round_values(push_away(best, challengers[0], t, self.bounds) | self.fixed)
             d = perceptual_diff(ref, img.display_small(c))
             if d >= floor:
                 return c, round(d, 3)
