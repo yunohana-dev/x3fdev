@@ -1,5 +1,8 @@
 """レビュー（2026-11-30）: スライダーの曲線が強い値で破綻する問題の対策案（design.md 17 章）。
 
+ユーザーが soft を採用し、pipeline-v4 で model._slider_curve に入れた（ADR 0006 の決定 9）。
+current は pipeline-v3 の曲線をこのスクリプトの中に残したもの。
+
 - current: pipeline-v3 の曲線。コントラスト・シャドウ・ハイライトの山を足し合わせる。合計値が
   shadow < -0.105 で暗部が負になり（黒につぶれる）、highlight > +0.105 で 1 を超える（白飛び）
 - soft: 案。コントラスト → シャドウ → ハイライトの順にかける（単調な曲線の合成は単調）。
@@ -49,6 +52,18 @@ Curve = Callable[[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor], torch
 ORIG_CURVE: Curve = bm._slider_curve
 
 
+def v3_curve(x: torch.Tensor, c: torch.Tensor, s: torch.Tensor, h: torch.Tensor) -> torch.Tensor:
+    xc = torch.clamp(x, 0.0, 1.0)
+    t = torch.clamp((xc - bm.HIGHLIGHT_SPARE_FROM) / (1.0 - bm.HIGHLIGHT_SPARE_FROM), 0.0, 1.0)
+    keep = 1.0 - t * t * (3.0 - 2.0 * t)
+    return (
+        x
+        + c * xc * (1 - xc) * (2 * xc - 1)
+        + s * bm._BUMP * xc * (1 - xc) ** 3
+        + h * bm._BUMP * xc**3 * (1 - xc) * keep
+    )
+
+
 def soft_curve(x: torch.Tensor, c: torch.Tensor, s: torch.Tensor, h: torch.Tensor) -> torch.Tensor:
     xc = torch.clamp(x, 0.0, 1.0)
     y = xc + c * xc * (1 - xc) * (2 * xc - 1)
@@ -67,7 +82,7 @@ def soft_curve(x: torch.Tensor, c: torch.Tensor, s: torch.Tensor, h: torch.Tenso
     return x + (y - xc)
 
 
-VARIANTS: dict[str, Curve] = {"current": ORIG_CURVE, "soft": soft_curve}
+VARIANTS: dict[str, Curve] = {"current": v3_curve, "soft": soft_curve}
 
 
 def curve_range(curve: Curve, c: float, s: float, h: float) -> bm.SliderCurveRange:

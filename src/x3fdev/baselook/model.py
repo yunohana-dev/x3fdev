@@ -141,20 +141,28 @@ def apply_lut(delta: torch.Tensor, u: torch.Tensor) -> torch.Tensor:
 def _slider_curve(
     x: torch.Tensor, c: torch.Tensor, s: torch.Tensor, h: torch.Tensor
 ) -> torch.Tensor:
-    """0〜1 の明るさの座標 x への、コントラスト・シャドウ・ハイライトの曲線。
+    """0〜1 の明るさの座標 x への、コントラスト・シャドウ・ハイライトの曲線（pipeline-v4）。
 
-    c: 中間を中心にした S 字（正で硬く）。s: 暗部の山（正で持ち上げ）。h: 明部の山（正で明るく）。
-    端点（0 と 1）は動かさない。明部の山は HIGHLIGHT_SPARE_FROM より上で 0 に落とす。
+    コントラスト → シャドウ → ハイライトの順にかける（単調な曲線の合成は単調）。
+    c: 中間を中心にした S 字（正で硬く）。s: 暗部（正で持ち上げ）。h: 明部（正で明るく）。
+    つぶれる向き（シャドウの負、ハイライトの正）は、黒（白）までの距離に倍率をかける形にして、
+    0 を下回らず 1 を超えないようにする。もう一方の向きは山を足す（pipeline-v3 と同じ形）。
+    値が小さいときは pipeline-v3 の曲線と 1 次まで同じ。端点（0 と 1）は動かさない。
+    明部を暗くする山は HIGHLIGHT_SPARE_FROM より上で 0 に落とす（白の最上端は残す）。
     """
     xc = torch.clamp(x, 0.0, 1.0)
-    t = torch.clamp((xc - HIGHLIGHT_SPARE_FROM) / (1.0 - HIGHLIGHT_SPARE_FROM), 0.0, 1.0)
-    keep = 1.0 - t * t * (3.0 - 2.0 * t)  # smoothstep
-    return (
-        x
-        + c * xc * (1 - xc) * (2 * xc - 1)
-        + s * _BUMP * xc * (1 - xc) ** 3
-        + h * _BUMP * xc**3 * (1 - xc) * keep
+    y = xc + c * xc * (1 - xc) * (2 * xc - 1)
+    y = torch.where(
+        s < 0, y * torch.exp(_BUMP * s * (1 - y) ** 3), y + s * _BUMP * y * (1 - y) ** 3
     )
+    t = torch.clamp((y - HIGHLIGHT_SPARE_FROM) / (1.0 - HIGHLIGHT_SPARE_FROM), 0.0, 1.0)
+    keep = 1.0 - t * t * (3.0 - 2.0 * t)  # smoothstep
+    y = torch.where(
+        h > 0,
+        1 - (1 - y) * torch.exp(-_BUMP * h * y**3),
+        y + h * _BUMP * y**3 * (1 - y) * keep,
+    )
+    return x + (y - xc)
 
 
 @dataclass(frozen=True)
@@ -172,8 +180,9 @@ class SliderCurveRange:
 def slider_curve_range(c: float, s: float, h: float, n: int = 2001) -> SliderCurveRange:
     """スライダーの曲線が 0〜1 の入力でとる値の範囲と、単調かどうか（検査用）。
 
-    c・s・h は合計値（自動調整モデルの値＋スタイル）。山を足し合わせる形なので、値が大きいと
-    曲線が 0 を下回る・1 を超える・階調が反転する（design.md 17 章「スライダーの曲線の破綻」）。
+    c・s・h は合計値（自動調整モデルの値＋スタイル）。pipeline-v3 までの曲線は山を足し合わせる
+    形で、値が大きいと 0 を下回る・1 を超える・階調が反転した（design.md 17 章）。pipeline-v4 でも、
+    持ち上げる向きのシャドウ・暗くする向きのハイライトが大きいと反転しうる。
     """
     x = torch.linspace(0.0, 1.0, n, dtype=torch.float64)
     y = _slider_curve(x, *(torch.tensor(v, dtype=torch.float64) for v in (c, s, h)))

@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     # baselook.model が pipeline.color を使うので、実行時の import は関数の中で行う（循環を避ける）
     from x3fdev.baselook.model import LookParams
 
-PIPELINE_VERSION = "pipeline-v3"
+PIPELINE_VERSION = "pipeline-v4"
 
 __all__ = ["PARAM_SPACE", "PIPELINE_VERSION"]
 

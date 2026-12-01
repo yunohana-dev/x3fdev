@@ -1,6 +1,6 @@
 {
   "model": "sd1_merrill",
-  "pipeline": "pipeline-v3",
+  "pipeline": "pipeline-v4",
   "decoder": {
     "name": "x3f_extract",
     "commit": "e8b48cac0de92c1f0e694ac87a9e0fc31d65cbe3",
@@ -120,5 +120,5 @@
       ]
     ]
   },
-  "updated_at": "2026-11-28T22:44:22+09:00"
+  "updated_at": "2026-12-01T23:25:57+09:00"
 }
