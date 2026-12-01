@@ -3,6 +3,9 @@
 tuning/<session_id>/session.json      セッションの設定（作成時に書き、以後変えない）
 tuning/<session_id>/comparisons.jsonl 評価ログ（1 行が 1 回の比較。追記するだけ）
 
+書き込みの途中で中断すると、JSON として読めない行（途中で切れた行）が残る。評価ログは
+追記するだけなので、その行は消さない。次の追記で改行を補って行を閉じ、読むときに飛ばす。
+
 評価ログの値は物理値（param_space の単位）で記録する。範囲（range_scale）を変えても
 過去の評価ログをそのまま学習に使えるようにするため。
 
@@ -17,6 +20,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 import os
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -25,6 +29,8 @@ from typing import Any, Literal
 Choice = Literal["left", "right", "equal", "neither", "skip"]
 Kind = Literal["normal", "consistency", "anchor"]
 Display = Literal["side", "ab"]
+log = logging.getLogger(__name__)
+
 LEARNABLE: tuple[Choice, ...] = ("left", "right")
 LOG_FORMAT = "comparisons-v2"
 ANCHOR_SPP_AUTO = "spp_auto"
@@ -161,11 +167,23 @@ class Session:
     def append(self, c: Comparison) -> None:
         """評価ログに 1 行追記し、ディスクに書き出してから戻る（中断に備える）。"""
         line = json.dumps(asdict(c), ensure_ascii=False)
+        # 前回の書き込みが途中で切れていたら、改行を補ってその行を閉じる
+        # （続けて書くと、今回の行までつながって読めなくなる）
+        prefix = "" if _ends_with_newline(self.log_path) else "\n"
         with self.log_path.open("a", encoding="utf-8") as f:
-            f.write(line + "\n")
+            f.write(prefix + line + "\n")
             f.flush()
             os.fsync(f.fileno())
         self.comparisons.append(c)
+
+
+def _ends_with_newline(path: Path) -> bool:
+    """空か、改行で終わっていれば True。"""
+    if not path.is_file() or path.stat().st_size == 0:
+        return True
+    with path.open("rb") as f:
+        f.seek(-1, os.SEEK_END)
+        return f.read(1) == b"\n"
 
 
 def new_session_id(base: Path) -> str:
@@ -218,19 +236,25 @@ def load_session(root: Path, session_id: str) -> Session:
         raise FileNotFoundError(f"セッションがありません: {session_id}")
     info = SessionInfo.from_dict(json.loads(p.read_text(encoding="utf-8")))
     comps = []
-    log = d / "comparisons.jsonl"
-    if log.is_file():
-        lines = log.read_text(encoding="utf-8").splitlines()
+    path = d / "comparisons.jsonl"
+    if path.is_file():
+        lines = path.read_text(encoding="utf-8").splitlines()
         for i, line in enumerate(lines, 1):
             if not line.strip():
                 continue
             try:
-                comps.append(Comparison.from_dict(json.loads(line)))
-            except (json.JSONDecodeError, KeyError) as e:
-                # 書き込み途中で中断した最終行は読み飛ばす。それ以外は壊れているので止める
-                if i == len(lines):
-                    continue
-                raise ValueError(f"評価ログが壊れています: {log}:{i}") from e
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                # 書き込みの途中で中断した行（JSON が途中で切れている）は読み飛ばす。
+                # 最終行でなければ、再開後の追記で閉じた行なので、知らせておく
+                if i != len(lines):
+                    log.warning("評価ログの途中で切れた行を読み飛ばします: %s:%d", path, i)
+                continue
+            try:
+                comps.append(Comparison.from_dict(rec))
+            except (KeyError, TypeError, AttributeError) as e:
+                # JSON としては読めるのに項目が足りない行は、壊れているので止める
+                raise ValueError(f"評価ログが壊れています: {path}:{i}") from e
     return Session(dir=d, info=info, comparisons=comps)
 
 

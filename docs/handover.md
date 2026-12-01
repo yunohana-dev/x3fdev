@@ -27,7 +27,7 @@
 | 1 | シャドウ・ハイライトのスライダーの曲線が、探索範囲の中で破綻する | `baselook/model.py` の `_slider_curve`、`pipeline/param_space.py` | 未対応 |
 | 2 | `pipeline-vN` の git tag がない | — | 未対応（ユーザーの判断待ち） |
 | 3 | `develop` の出力名の衝突と、中途半端な出力 | `develop/__init__.py` の `develop_file` | 対応済み |
-| 4 | 評価ログの最終行が壊れた後に再開すると、全セッションが読めなくなる | `tune/session.py` の `Session.append`、`load_session` | 未対応 |
+| 4 | 評価ログの最終行が壊れた後に再開すると、全セッションが読めなくなる | `tune/session.py` の `Session.append`、`load_session` | 対応済み |
 | 5 | 自動調整モデルの露出が外挿に無防備 | `autoadjust/__init__.py` の `AutoAdjustModel.predict` | 未対応 |
 | 6 | キャッシュが無制限に増える | `cache/__init__.py` の `Cache.get` | 未対応 |
 | 7 | 小さめのもの（下記） | — | 未対応 |
@@ -68,6 +68,8 @@
 ### 4. 評価ログの最終行が壊れた後の再開
 
 `load_session` は、書き込み途中で中断した最終行を読み飛ばす。しかし `Session.append` は改行を補わずに続きを書くので、再開後の最初の回答が壊れた行につながる。その行は次の回答で「途中の行」になり、`load_session` が「評価ログが壊れています」で止まる。`list_sessions` は全セッションを読むので、`tune run` / `fit` / `status` がすべて止まる。評価ログは手で書き換えない決まりなので、ツールの側で防ぐ必要がある。
+
+対応: `Session.append` は、ファイルが改行で終わっていなければ改行を補ってから書く。途中で切れた行は消さずに残し（評価ログは追記するだけ）、`load_session` は JSON として読めない行を読み飛ばす（最終行でなければ警告を出す）。JSON としては読めるのに項目が足りない行は、これまでどおりエラーにする（最終行でも止める点は変えた。途中で切れた行は JSON として読めないので、この場合にはあたらない）。
 
 ### 5. 自動調整モデルの露出の外挿
 

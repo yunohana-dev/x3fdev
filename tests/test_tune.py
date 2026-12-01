@@ -49,6 +49,35 @@ def test_session_append_and_resume(tmp_path: Path) -> None:
     assert r.info.bounds["contrast"] == pytest.approx((-0.44, 0.44))
 
 
+def test_resume_after_torn_line_keeps_log_readable(tmp_path: Path) -> None:
+    s = create_session(
+        tmp_path, "default", "style-v2", "pipeline-v3", 1.0, search_bounds(1.0),
+        [SessionImage("abc", "/x/a.X3F", "dp2")],
+    )  # fmt: skip
+    s.append(_comp("p1", "left", 1.2, 1.4))
+    with s.log_path.open("a") as f:
+        f.write('{"ts": "t", "pair_id": "p2", "left": {"contrast": 1.0}')
+    # 再開して回答を続けても、途中で切れた行につながらない
+    r = load_session(tmp_path, s.info.id)
+    r.append(_comp("p3", "right", 1.2, 1.4))
+    r.append(_comp("p4", "left", 1.2, 1.4))
+    again = load_session(tmp_path, s.info.id)
+    assert [c.pair_id for c in again.comparisons] == ["p1", "p3", "p4"]
+    # 評価ログは追記するだけ。途中で切れた行も消さない
+    assert len(s.log_path.read_text().splitlines()) == 4
+
+
+def test_complete_line_with_missing_field_is_an_error(tmp_path: Path) -> None:
+    s = create_session(
+        tmp_path, "default", "style-v2", "pipeline-v3", 1.0, search_bounds(1.0),
+        [SessionImage("abc", "/x/a.X3F", "dp2")],
+    )  # fmt: skip
+    with s.log_path.open("a") as f:
+        f.write('{"ts": "t", "pair_id": "p1"}\n')
+    with pytest.raises(ValueError, match="壊れています"):
+        load_session(tmp_path, s.info.id)
+
+
 def test_consistency_counts_only_learnable_repeats() -> None:
     comps = [
         _comp("a", "left", 1.0, 1.5),
