@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import os
+import uuid
 from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
@@ -72,6 +74,40 @@ def copy_exif(src: Path, dst: Path) -> None:
     )
 
 
+def write_output(rgb8: npt.NDArray[np.uint8], src: Path, out: Path, output: OutputParams) -> None:
+    """JPEG を書き、EXIF を引き継いでから、出力の名前にする。
+
+    途中で失敗・中断しても、出力の名前のファイルは作らない（EXIF のない JPEG が残ると、
+    次の実行で「出力が既にある」としてスキップされるため）。
+    """
+    # exiftool が形式を判定できるよう、作業用のファイルも拡張子は .jpg にする
+    tmp = out.with_name(f".{out.stem}.{uuid.uuid4().hex[:8]}.tmp.jpg")
+    try:
+        write_jpeg(rgb8, tmp, output)
+        copy_exif(src, tmp)
+        os.replace(tmp, out)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def output_path(out_dir: Path, src: Path) -> Path:
+    return out_dir / f"{src.stem}.jpg"
+
+
+def output_collisions(files: list[Path], out_dir: Path) -> list[list[Path]]:
+    """出力の名前が同じになる入力の組（同じファイルを 2 回指定したものは除く）。
+
+    出力は <出力ディレクトリ>/<stem>.jpg なので、別のディレクトリにある同じ名前の X3F は
+    互いの出力を上書きするか、スキップされる。大文字・小文字の違いも同じ名前とみなす
+    （出力先が /mnt/c などのときに区別されないため）。
+    """
+    groups: dict[str, dict[Path, Path]] = {}
+    for f in files:
+        key = output_path(out_dir, f).name.casefold()
+        groups.setdefault(key, {}).setdefault(f.resolve(), f)
+    return [list(g.values()) for g in groups.values() if len(g) > 1]
+
+
 def list_inputs(paths: list[Path], recursive: bool) -> list[Path]:
     files: list[Path] = []
     for p in paths:
@@ -133,7 +169,7 @@ def develop_file(
     output: OutputParams | None = None,
     overwrite: bool = False,
 ) -> DevelopResult:
-    out = out_dir / f"{src.stem}.jpg"
+    out = output_path(out_dir, src)
     exif = camera.read_metadata(src)
     det = camera.detect(exif, override=camera_override)
     if out.exists() and not overwrite:
@@ -151,6 +187,5 @@ def develop_file(
 
     full = entry.full()
     rgb8 = run_pipeline(full.data, full.meta, params)
-    write_jpeg(rgb8, out, params.output)
-    copy_exif(src, out)
+    write_output(rgb8, src, out, params.output)
     return DevelopResult(src, out, params, entry.sha256, det.model.key)

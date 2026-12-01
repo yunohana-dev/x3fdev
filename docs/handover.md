@@ -26,7 +26,7 @@
 |---|---|---|---|
 | 1 | シャドウ・ハイライトのスライダーの曲線が、探索範囲の中で破綻する | `baselook/model.py` の `_slider_curve`、`pipeline/param_space.py` | 未対応 |
 | 2 | `pipeline-vN` の git tag がない | — | 未対応（ユーザーの判断待ち） |
-| 3 | `develop` の出力名の衝突と、中途半端な出力 | `develop/__init__.py` の `develop_file` | 未対応 |
+| 3 | `develop` の出力名の衝突と、中途半端な出力 | `develop/__init__.py` の `develop_file` | 対応済み |
 | 4 | 評価ログの最終行が壊れた後に再開すると、全セッションが読めなくなる | `tune/session.py` の `Session.append`、`load_session` | 未対応 |
 | 5 | 自動調整モデルの露出が外挿に無防備 | `autoadjust/__init__.py` の `AutoAdjustModel.predict` | 未対応 |
 | 6 | キャッシュが無制限に増える | `cache/__init__.py` の `Cache.get` | 未対応 |
@@ -62,6 +62,8 @@
 
 - 出力は `<出力ディレクトリ>/<stem>.jpg` に固定。`-r` や複数のディレクトリを渡して同じ名前の X3F があると（3 機種とも `SDIMnnnn.X3F`）、2 枚目が「出力が既にある」としてスキップされ、`--overwrite` では 1 枚目を上書きする
 - JPEG を書いてから exiftool で EXIF を写す。EXIF の引き継ぎに失敗するか途中で中断すると、EXIF のない JPEG が残り、次の実行ではスキップされる
+
+対応: 出力の名前が重なる入力があれば、1 枚も現像せずにエラーで止める（`output_collisions`。大文字・小文字の違いも同じ名前とみなす）。JPEG は作業用の名前で書き、EXIF を写してから出力の名前にする（`write_output`）。出力の画素は変わらないので、`pipeline` の版は上げていない。ディレクトリの構成を出力側に写すなどの配置の変更は、M4 で決める。
 
 ### 4. 評価ログの最終行が壊れた後の再開
 

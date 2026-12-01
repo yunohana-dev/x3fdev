@@ -342,7 +342,7 @@ def develop(
 ) -> None:
     """X3F を現像し、JPEG に書き出す。"""
     from x3fdev.cache import Cache
-    from x3fdev.develop import develop_file, list_inputs
+    from x3fdev.develop import develop_file, list_inputs, output_collisions
     from x3fdev.pipeline import OutputParams
 
     if save_sidecar or from_sidecar or jobs != 1:
@@ -355,6 +355,14 @@ def develop(
         raise _fail(str(e)) from e
     if not files:
         raise _fail("X3F がありません")
+    collisions = output_collisions(files, output)
+    if collisions:
+        for group in collisions:
+            log.error("出力の名前が同じになります: %s", "、".join(str(f) for f in group))
+        raise _fail(
+            f"出力の名前が重なる X3F が {len(collisions)} 組あります。"
+            "ディレクトリごとに分けて、別の --output で実行してください"
+        )
 
     out_params = OutputParams(jpeg_quality=quality)
     failed = 0
